@@ -105,7 +105,7 @@
                         <button type="submit" class="btn-primary" style="padding:9px 16px">
                             <i data-lucide="send" style="width:14px;height:14px"></i>
                         </button>
-                        <small data-comment-files style="width:100%;font-size:11px;color:#64748b"></small>
+                        <div data-comment-files class="task-comment-files" style="width:100%"></div>
                     </form>
                 </div>
 
@@ -225,6 +225,11 @@
         .task-attachment-item > span { min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
         .task-attachment-item small { color:#94a3b8;white-space:nowrap; }
         .task-attachment-action { padding:5px !important;min-width:28px; }
+        .task-comment-files { display:flex;flex-direction:column;gap:5px;margin-top:4px; }
+        .task-comment-file { display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:7px;background:rgba(18,63,110,.04);font-size:11px;color:#475569; }
+        .task-comment-file span { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+        .task-comment-file small { color:#94a3b8;white-space:nowrap; }
+        .task-comment-file button { border:0;background:transparent;color:#dc2626;cursor:pointer;font-size:16px;line-height:1;padding:0 3px; }
         .task-attachment-modal { position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:20px; }
         .task-attachment-modal[hidden] { display:none; }
         .task-attachment-modal-backdrop { position:absolute;inset:0;background:rgba(15,23,42,.68); }
@@ -255,11 +260,20 @@
             const commentFiles = document.querySelector('[data-comment-files-input]');
             const commentFileLabel = document.querySelector('[data-comment-files]');
             if (commentFiles && commentFileLabel) {
+                let selectedCommentFiles = [];
+                const syncCommentFiles = () => {
+                    const transfer = new DataTransfer();
+                    selectedCommentFiles.forEach(file => transfer.items.add(file));
+                    commentFiles.files = transfer.files;
+                    commentFileLabel.innerHTML = selectedCommentFiles.map((file, index) => `<div class="task-comment-file"><i data-lucide="paperclip" style="width:13px;height:13px;color:#123f6e"></i><span title="${file.name.replace(/"/g, '&quot;')}">${file.name}</span><small>${(file.size / 1048576).toFixed(1)} MB</small><button type="button" data-remove-comment-file="${index}" aria-label="Quitar ${file.name}">×</button></div>`).join('');
+                    commentFileLabel.querySelectorAll('[data-remove-comment-file]').forEach(button => button.addEventListener('click', () => { selectedCommentFiles.splice(Number(button.dataset.removeCommentFile), 1); syncCommentFiles(); }));
+                    if (window.lucide) lucide.createIcons();
+                };
                 commentFiles.addEventListener('change', () => {
-                    const files = [...commentFiles.files];
-                    commentFileLabel.textContent = files.length
-                        ? `${files.length} archivo(s) listo(s) para subir: ${files.map(file => file.name).join(', ')}`
-                        : '';
+                    [...commentFiles.files].forEach(file => {
+                        if (!selectedCommentFiles.some(existing => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified)) selectedCommentFiles.push(file);
+                    });
+                    syncCommentFiles();
                 });
             }
         });
