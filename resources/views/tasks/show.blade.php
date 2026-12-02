@@ -95,16 +95,17 @@
                 </h3>
 
                 <div style="margin-bottom:20px">
-                    <form method="POST" action="{{ route('tasks.comments.add', $task) }}" enctype="multipart/form-data" style="display:flex;gap:8px;flex-wrap:wrap">
+                    <form method="POST" action="{{ route('tasks.comments.add', $task) }}" enctype="multipart/form-data" data-upload-form style="display:flex;gap:8px;flex-wrap:wrap">
                         @csrf
                         <input name="comment" type="text" required placeholder="Escribe un comentario..." class="input-field" style="flex:1">
                         <label class="btn-secondary" style="padding:9px 12px;cursor:pointer" title="Adjuntar archivos">
                             <i data-lucide="paperclip" style="width:14px;height:14px"></i>
-                            <input name="attachments[]" type="file" multiple hidden>
+                            <input name="attachments[]" type="file" multiple hidden data-comment-files-input>
                         </label>
                         <button type="submit" class="btn-primary" style="padding:9px 16px">
                             <i data-lucide="send" style="width:14px;height:14px"></i>
                         </button>
+                        <small data-comment-files style="width:100%;font-size:11px;color:#64748b"></small>
                     </form>
                 </div>
 
@@ -251,6 +252,16 @@
                 preview.innerHTML = `<${tag} src="${url}" title="Vista previa"></${tag}>`;
                 modal.hidden = false;
             }));
+            const commentFiles = document.querySelector('[data-comment-files-input]');
+            const commentFileLabel = document.querySelector('[data-comment-files]');
+            if (commentFiles && commentFileLabel) {
+                commentFiles.addEventListener('change', () => {
+                    const files = [...commentFiles.files];
+                    commentFileLabel.textContent = files.length
+                        ? `${files.length} archivo(s) listo(s) para subir: ${files.map(file => file.name).join(', ')}`
+                        : '';
+                });
+            }
         });
     </script>
 

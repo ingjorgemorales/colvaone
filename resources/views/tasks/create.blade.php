@@ -1,7 +1,7 @@
 <x-layouts.app title="Nueva tarea | {{ config('app.name') }}" heading="Nueva tarea" subheading="Crear y asignar una tarea">
     <div style="max-width:700px">
         <div class="card" style="padding:28px">
-            <form method="POST" action="{{ route('tasks.store') }}" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:18px" id="taskForm">
+            <form method="POST" action="{{ route('tasks.store') }}" enctype="multipart/form-data" data-upload-form style="display:flex;flex-direction:column;gap:18px" id="taskForm">
                 @csrf
 
                 <div>

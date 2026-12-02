@@ -258,6 +258,7 @@
             animation: spin 1s linear infinite;
         }
         @keyframes spin { to { transform: rotate(360deg); } }
+        .upload-spinner { width:14px;height:14px;border:2px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;display:inline-block; }
 
         /* Preferencias de accesibilidad aplicadas globalmente. */
         html.a11y-large-text {
@@ -721,6 +722,23 @@
         // Show spinner on navigation (clicks only)
         document.addEventListener('DOMContentLoaded', () => {
             lucide.createIcons();
+
+            // Muestra el progreso de subida y el spinner solo cuando hay archivos.
+            document.addEventListener('submit', (event) => {
+                const form = event.target.closest('form[data-upload-form]');
+                if (!form) return;
+
+                const fileCount = [...form.querySelectorAll('input[type="file"]')]
+                    .reduce((count, input) => count + input.files.length, 0);
+                if (fileCount === 0) return;
+
+                const submit = form.querySelector('button[type="submit"]');
+                if (submit) {
+                    submit.disabled = true;
+                    submit.innerHTML = '<span style="display:inline-flex;align-items:center;gap:8px"><span class="upload-spinner" aria-hidden="true"></span> Subiendo archivos...</span>';
+                }
+                showSpinner();
+            });
 
             // Intercept all link clicks
             document.addEventListener('click', (e) => {
