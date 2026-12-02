@@ -50,7 +50,14 @@ class TaskController extends Controller
         }
 
         if ($request->filled('assignee')) {
-            $query->whereHas('assignees', fn ($q) => $q->where('users.id', $request->assignee));
+            $assigneeSearch = trim($request->input('assignee'));
+            $query->whereHas('assignees', function ($q) use ($assigneeSearch) {
+                $q->where(function ($userQuery) use ($assigneeSearch) {
+                    $userQuery->where('users.name', 'like', "%{$assigneeSearch}%")
+                        ->orWhere('users.last_name', 'like', "%{$assigneeSearch}%")
+                        ->orWhereRaw("CONCAT(users.name, ' ', COALESCE(users.last_name, '')) LIKE ?", ["%{$assigneeSearch}%"]);
+                });
+            });
         }
 
         if ($request->filled('group_id')) {

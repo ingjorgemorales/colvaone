@@ -49,10 +49,11 @@
                 <option value="alta" {{ request('priority')=='alta'?'selected':'' }}>Alta</option>
                 <option value="urgente" {{ request('priority')=='urgente'?'selected':'' }}>Urgente</option>
             </select>
+            <input class="tasks-filter-field" type="text" name="assignee" value="{{ request('assignee') }}" placeholder="Buscar usuario asignado..." style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;outline:none">
             <button type="submit" class="btn-secondary" style="padding:9px 16px;font-size:13px">
                 <i data-lucide="search" style="width:14px;height:14px"></i> Buscar
             </button>
-            @if(request()->hasAny(['search','status','priority','group_id']))
+            @if(request()->hasAny(['search','status','priority','group_id','assignee']))
                 <a href="{{ route('tasks.index') }}" class="btn-secondary" style="padding:9px 16px;font-size:13px;color:#dc2626">
                     <i data-lucide="x" style="width:14px;height:14px"></i> Limpiar
                 </a>
