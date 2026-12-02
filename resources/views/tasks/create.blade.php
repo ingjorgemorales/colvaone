@@ -1,7 +1,7 @@
 <x-layouts.app title="Nueva tarea | {{ config('app.name') }}" heading="Nueva tarea" subheading="Crear y asignar una tarea">
     <div style="max-width:700px">
         <div class="card" style="padding:28px">
-            <form method="POST" action="{{ route('tasks.store') }}" style="display:flex;flex-direction:column;gap:18px" id="taskForm">
+            <form method="POST" action="{{ route('tasks.store') }}" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:18px" id="taskForm">
                 @csrf
 
                 <div>
@@ -97,6 +97,8 @@
                     <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Observaciones</label>
                     <textarea name="observations" rows="3" class="input-field" style="resize:vertical" placeholder="Notas adicionales...">{{ old('observations') }}</textarea>
                 </div>
+
+                @include('tasks.partials.attachments')
 
                 <div style="padding:12px 16px;border-radius:10px;font-size:13px;color:#123f6e;background:rgba(18,63,110,0.04);border:1px solid rgba(18,63,110,0.08)">
                     <div style="display:flex;align-items:flex-start;gap:8px">

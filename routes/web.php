@@ -172,6 +172,8 @@ Route::middleware('auth')->group(function (): void {
     Route::get('tasks-group-members/{group}', [TaskController::class, 'getGroupMembers'])->name('tasks.group-members')->middleware('auth');
     Route::post('tasks/{task}/progress', [TaskController::class, 'updateProgress'])->name('tasks.progress.update')->middleware('permission:group_tasks.update_progress');
     Route::post('tasks/{task}/comment', [TaskController::class, 'addComment'])->name('tasks.comments.add')->middleware('permission:group_tasks.comment');
+    Route::get('tasks/{task}/attachments/{attachment}', [TaskController::class, 'attachment'])->name('tasks.attachments.download');
+    Route::get('tasks/{task}/attachments/{attachment}/preview', [TaskController::class, 'preview'])->name('tasks.attachments.preview');
     Route::post('tasks/{task}/status', [TaskController::class, 'updateStatus'])->name('tasks.status.update')->middleware('permission:group_tasks.update');
     Route::post('tasks/{task}/archive', [TaskController::class, 'archive'])->name('tasks.archive')->middleware('permission:group_tasks.archive');
 });

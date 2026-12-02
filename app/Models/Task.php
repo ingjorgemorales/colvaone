@@ -69,6 +69,16 @@ class Task extends BaseModel
         return $this->hasMany(TaskComment::class);
     }
 
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(TaskAttachment::class)->whereNull('task_comment_id');
+    }
+
+    public function allAttachments(): HasMany
+    {
+        return $this->hasMany(TaskAttachment::class);
+    }
+
     public function isDelayed(): bool
     {
         return !$this->isLocked()

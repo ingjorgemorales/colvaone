@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TaskComment extends BaseModel
 {
@@ -13,6 +14,7 @@ class TaskComment extends BaseModel
         'task_id',
         'user_id',
         'comment',
+        'parent_id',
     ];
 
     public function task(): BelongsTo
@@ -23,5 +25,10 @@ class TaskComment extends BaseModel
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(TaskAttachment::class);
     }
 }

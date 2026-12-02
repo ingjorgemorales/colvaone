@@ -67,6 +67,25 @@
                         </div>
                     </div>
                 @endif
+
+                @if($task->attachments->isNotEmpty())
+                    <div style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(18,63,110,.08)">
+                        <span style="font-size:13px;color:#94a3b8">Archivos adjuntos</span>
+                        <div class="task-attachment-list">
+                            @foreach($task->attachments as $attachment)
+                                <div class="task-attachment-item">
+                                    <i data-lucide="file" style="width:16px;height:16px;color:#123f6e;flex-shrink:0"></i>
+                                    <span title="{{ $attachment->original_name }}">{{ $attachment->original_name }}</span>
+                                    <small>{{ $attachment->size_label }}</small>
+                                    @if($attachment->is_previewable)
+                                        <button type="button" class="btn-secondary task-attachment-action" data-preview-url="{{ route('tasks.attachments.preview', [$task, $attachment]) }}" data-preview-name="{{ $attachment->original_name }}" title="Visualizar"><i data-lucide="eye" style="width:14px;height:14px"></i></button>
+                                    @endif
+                                    <a class="btn-secondary task-attachment-action" href="{{ route('tasks.attachments.download', [$task, $attachment]) }}" title="Descargar"><i data-lucide="download" style="width:14px;height:14px"></i></a>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
             </div>
 
             <div class="card" style="padding:24px">
@@ -76,9 +95,13 @@
                 </h3>
 
                 <div style="margin-bottom:20px">
-                    <form method="POST" action="{{ route('tasks.comments.add', $task) }}" style="display:flex;gap:8px">
+                    <form method="POST" action="{{ route('tasks.comments.add', $task) }}" enctype="multipart/form-data" style="display:flex;gap:8px;flex-wrap:wrap">
                         @csrf
                         <input name="comment" type="text" required placeholder="Escribe un comentario..." class="input-field" style="flex:1">
+                        <label class="btn-secondary" style="padding:9px 12px;cursor:pointer" title="Adjuntar archivos">
+                            <i data-lucide="paperclip" style="width:14px;height:14px"></i>
+                            <input name="attachments[]" type="file" multiple hidden>
+                        </label>
                         <button type="submit" class="btn-primary" style="padding:9px 16px">
                             <i data-lucide="send" style="width:14px;height:14px"></i>
                         </button>
@@ -95,6 +118,21 @@
                                     <span style="font-size:11px;color:#94a3b8">{{ $comment->created_at->diffForHumans() }}</span>
                                 </div>
                                 <p style="font-size:13px;color:#475569;margin:0">{{ $comment->comment }}</p>
+                                @if($comment->attachments->isNotEmpty())
+                                    <div class="task-attachment-list" style="margin-top:8px">
+                                        @foreach($comment->attachments as $attachment)
+                                            <div class="task-attachment-item" style="background:white">
+                                                <i data-lucide="paperclip" style="width:14px;height:14px;color:#123f6e;flex-shrink:0"></i>
+                                                <span title="{{ $attachment->original_name }}">{{ $attachment->original_name }}</span>
+                                                <small>{{ $attachment->size_label }}</small>
+                                                @if($attachment->is_previewable)
+                                                    <button type="button" class="btn-secondary task-attachment-action" data-preview-url="{{ route('tasks.attachments.preview', [$task, $attachment]) }}" data-preview-name="{{ $attachment->original_name }}" title="Visualizar"><i data-lucide="eye" style="width:13px;height:13px"></i></button>
+                                                @endif
+                                                <a class="btn-secondary task-attachment-action" href="{{ route('tasks.attachments.download', [$task, $attachment]) }}" title="Descargar"><i data-lucide="download" style="width:13px;height:13px"></i></a>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @endif
                             </div>
                         </div>
                     @empty
@@ -171,6 +209,50 @@
 
         </div>
     </div>
+
+    <div id="taskAttachmentModal" class="task-attachment-modal" hidden>
+        <div class="task-attachment-modal-backdrop" data-close-preview></div>
+        <div class="task-attachment-modal-card" role="dialog" aria-modal="true" aria-labelledby="taskAttachmentTitle">
+            <div class="task-attachment-modal-header"><strong id="taskAttachmentTitle"></strong><button type="button" class="btn-secondary task-attachment-action" data-close-preview title="Cerrar"><i data-lucide="x" style="width:16px;height:16px"></i></button></div>
+            <div id="taskAttachmentPreview" class="task-attachment-preview"></div>
+        </div>
+    </div>
+
+    <style>
+        .task-attachment-list { display:flex;flex-direction:column;gap:6px;margin-top:8px; }
+        .task-attachment-item { display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:rgba(18,63,110,.04);font-size:12px;color:#475569; }
+        .task-attachment-item > span { min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+        .task-attachment-item small { color:#94a3b8;white-space:nowrap; }
+        .task-attachment-action { padding:5px !important;min-width:28px; }
+        .task-attachment-modal { position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:20px; }
+        .task-attachment-modal[hidden] { display:none; }
+        .task-attachment-modal-backdrop { position:absolute;inset:0;background:rgba(15,23,42,.68); }
+        .task-attachment-modal-card { position:relative;width:min(900px,100%);height:min(85vh,760px);display:flex;flex-direction:column;background:white;border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.25); }
+        .task-attachment-modal-header { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #e2e8f0;color:#1e293b; }
+        .task-attachment-preview { flex:1;display:grid;place-items:center;overflow:auto;padding:16px;background:#f8fafc; }
+        .task-attachment-preview img { max-width:100%;max-height:100%;object-fit:contain; }
+        .task-attachment-preview iframe { width:100%;height:100%;border:0;background:white; }
+        .task-attachment-preview pre { width:100%;height:100%;margin:0;white-space:pre-wrap;overflow:auto;background:white;padding:16px;border-radius:8px;color:#1e293b; }
+    </style>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const modal = document.getElementById('taskAttachmentModal');
+            const preview = document.getElementById('taskAttachmentPreview');
+            const title = document.getElementById('taskAttachmentTitle');
+            if (!modal) return;
+            const close = () => { modal.hidden = true; preview.innerHTML = ''; };
+            modal.querySelectorAll('[data-close-preview]').forEach(button => button.addEventListener('click', close));
+            document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+            document.querySelectorAll('[data-preview-url]').forEach(button => button.addEventListener('click', () => {
+                const url = button.dataset.previewUrl;
+                title.textContent = button.dataset.previewName || 'Vista previa';
+                const extension = (button.dataset.previewName || '').split('.').pop().toLowerCase();
+                const tag = ['jpg','jpeg','png','gif','webp','svg'].includes(extension) ? 'img' : (extension === 'pdf' ? 'iframe' : 'iframe');
+                preview.innerHTML = `<${tag} src="${url}" title="Vista previa"></${tag}>`;
+                modal.hidden = false;
+            }));
+        });
+    </script>
 
     <div style="margin-top:20px">
         <a href="{{ route('tasks.index') }}" class="btn-secondary" style="font-size:13px">

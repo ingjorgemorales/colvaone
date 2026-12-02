@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Group;
 use App\Models\Task;
+use App\Models\TaskAttachment;
 use App\Models\User;
 use App\Services\AuthEventService;
 use App\Services\TaskNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 
 class TaskController extends Controller
 {
@@ -128,6 +130,8 @@ class TaskController extends Controller
             'observations' => 'nullable|string',
             'assignees' => 'required|array|min:1',
             'assignees.*' => 'exists:users,id',
+            'attachments' => 'nullable|array|max:20',
+            'attachments.*' => 'file|max:51200',
         ]);
 
         $user = Auth::user();
@@ -162,6 +166,7 @@ class TaskController extends Controller
         ]);
 
         $task->assignees()->attach($validated['assignees']);
+        $this->storeAttachments($task, $request->file('attachments', []));
 
         $assignedUsers = User::whereIn('id', $validated['assignees'])->get();
         foreach ($assignedUsers as $u) {
@@ -183,7 +188,7 @@ class TaskController extends Controller
     {
         $this->authorizeTask($task);
 
-        $task->load(['creator', 'assignees', 'comments.user', 'group']);
+        $task->load(['creator', 'assignees', 'attachments.uploader', 'comments.user', 'comments.attachments.uploader', 'group']);
         $users = User::orderBy('name')->get();
 
         return view('tasks.show', compact('task', 'users'));
@@ -228,6 +233,8 @@ class TaskController extends Controller
             'observations' => 'nullable|string',
             'assignees' => 'required|array|min:1',
             'assignees.*' => 'exists:users,id',
+            'attachments' => 'nullable|array|max:20',
+            'attachments.*' => 'file|max:51200',
         ]);
 
         $user = Auth::user();
@@ -255,6 +262,7 @@ class TaskController extends Controller
         ]);
 
         $task->assignees()->sync($validated['assignees']);
+        $this->storeAttachments($task, $request->file('attachments', []));
 
         $notified = [Auth::id()];
         foreach ($validated['assignees'] as $assigneeId) {
@@ -362,13 +370,16 @@ class TaskController extends Controller
         $validated = $request->validate([
             'comment' => 'required|string',
             'parent_id' => 'nullable|exists:task_comments,id',
+            'attachments' => 'nullable|array|max:20',
+            'attachments.*' => 'file|max:51200',
         ]);
 
-        $task->comments()->create([
+        $comment = $task->comments()->create([
             'user_id' => Auth::id(),
             'comment' => $validated['comment'],
             'parent_id' => $validated['parent_id'] ?? null,
         ]);
+        $this->storeAttachments($task, $request->file('attachments', []), $comment);
 
         $notified = [Auth::id()];
         $actors = collect();
@@ -399,6 +410,31 @@ class TaskController extends Controller
         $this->events->record($request, 'task_comment_added', true, reason: "Comentario agregado en tarea '{$task->title}'");
 
         return back()->with('success', 'Comentario agregado.');
+    }
+
+    public function attachment(Request $request, Task $task, TaskAttachment $attachment)
+    {
+        $this->authorizeTask($task);
+        abort_unless($attachment->task_id === $task->id, 404);
+        abort_unless(Storage::disk('local')->exists($attachment->path), 404);
+
+        return Storage::disk('local')->download($attachment->path, $attachment->original_name, [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function preview(Request $request, Task $task, TaskAttachment $attachment)
+    {
+        $this->authorizeTask($task);
+        abort_unless($attachment->task_id === $task->id, 404);
+        abort_unless($attachment->is_previewable, 415);
+        abort_unless(Storage::disk('local')->exists($attachment->path), 404);
+
+        return Storage::disk('local')->response($attachment->path, $attachment->original_name, [
+            'Content-Type' => $attachment->mime_type ?: 'application/octet-stream',
+            'Content-Disposition' => 'inline; filename="'.addslashes($attachment->original_name).'"',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function updateStatus(Request $request, Task $task)
@@ -479,6 +515,21 @@ class TaskController extends Controller
         }
 
         abort(403, 'No tienes acceso a esta tarea.');
+    }
+
+    private function storeAttachments(Task $task, array $files, ?\App\Models\TaskComment $comment = null): void
+    {
+        foreach ($files as $file) {
+            $path = $file->store('tasks/'.$task->id, 'local');
+            $task->allAttachments()->create([
+                'task_comment_id' => $comment?->id,
+                'uploaded_by' => Auth::id(),
+                'path' => $path,
+                'original_name' => mb_substr(basename($file->getClientOriginalName()), 0, 255),
+                'mime_type' => $file->getMimeType(),
+                'size' => $file->getSize(),
+            ]);
+        }
     }
 
     private function ensureTaskIsEditable(Task $task): void

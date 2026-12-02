@@ -1,7 +1,7 @@
 <x-layouts.app title="Editar tarea | {{ config('app.name') }}" heading="Editar tarea" subheading="Actualizar informacion de la tarea">
     <div style="max-width:700px">
         <div class="card" style="padding:28px">
-            <form method="POST" action="{{ route('tasks.update', $task) }}" style="display:flex;flex-direction:column;gap:18px">
+            <form method="POST" action="{{ route('tasks.update', $task) }}" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:18px" id="taskForm">
                 @csrf
                 @method('PUT')
 
@@ -88,6 +88,8 @@
                     <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Observaciones</label>
                     <textarea name="observations" rows="3" class="input-field" style="resize:vertical">{{ old('observations', $task->observations) }}</textarea>
                 </div>
+
+                @include('tasks.partials.attachments')
 
                 <div class="form-actions form-actions-reverse" style="display:flex;flex-wrap:wrap;gap:12px;justify-content:flex-end">
                     <a href="{{ route('tasks.index') }}" class="btn-secondary">Cancelar</a>
