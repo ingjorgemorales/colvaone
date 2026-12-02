@@ -80,7 +80,7 @@
                                     @if($attachment->is_previewable)
                                         <button type="button" class="btn-secondary task-attachment-action" data-preview-url="{{ route('tasks.attachments.preview', [$task, $attachment]) }}" data-preview-name="{{ $attachment->original_name }}" title="Visualizar"><i data-lucide="eye" style="width:14px;height:14px"></i></button>
                                     @endif
-                                    <a class="btn-secondary task-attachment-action" href="{{ route('tasks.attachments.download', [$task, $attachment]) }}" title="Descargar"><i data-lucide="download" style="width:14px;height:14px"></i></a>
+                                    <a class="btn-secondary task-attachment-action" href="{{ route('tasks.attachments.download', [$task, $attachment]) }}" download data-no-spinner title="Descargar"><i data-lucide="download" style="width:14px;height:14px"></i></a>
                                 </div>
                             @endforeach
                         </div>
@@ -129,7 +129,7 @@
                                                 @if($attachment->is_previewable)
                                                     <button type="button" class="btn-secondary task-attachment-action" data-preview-url="{{ route('tasks.attachments.preview', [$task, $attachment]) }}" data-preview-name="{{ $attachment->original_name }}" title="Visualizar"><i data-lucide="eye" style="width:13px;height:13px"></i></button>
                                                 @endif
-                                                <a class="btn-secondary task-attachment-action" href="{{ route('tasks.attachments.download', [$task, $attachment]) }}" title="Descargar"><i data-lucide="download" style="width:13px;height:13px"></i></a>
+                                                <a class="btn-secondary task-attachment-action" href="{{ route('tasks.attachments.download', [$task, $attachment]) }}" download data-no-spinner title="Descargar"><i data-lucide="download" style="width:13px;height:13px"></i></a>
                                             </div>
                                         @endforeach
                                     </div>
