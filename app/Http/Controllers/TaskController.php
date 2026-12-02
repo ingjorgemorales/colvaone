@@ -72,7 +72,12 @@ class TaskController extends Controller
             ->whereHas('users', fn ($q) => $q->where('users.id', Auth::id())->where('group_user.is_active', true))
             ->get();
 
-        return view('tasks.index', compact('tasks', 'groups'));
+        $assignees = User::where('is_active', true)
+            ->orderBy('name')
+            ->orderBy('last_name')
+            ->get(['id', 'name', 'last_name']);
+
+        return view('tasks.index', compact('tasks', 'groups', 'assignees'));
     }
 
     public function create()

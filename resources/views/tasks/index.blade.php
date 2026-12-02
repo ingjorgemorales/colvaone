@@ -18,6 +18,10 @@
         .progress-cell { min-width: 110px; }
         .status-cell { min-width: 116px; }
         .actions-cell { min-width: 156px; }
+        .assignee-search-wrap { position:relative;min-width:0; }
+        .assignee-suggestions { position:absolute;z-index:20;top:calc(100% + 4px);left:0;right:0;max-height:220px;overflow-y:auto;background:white;border:1px solid rgba(18,63,110,.12);border-radius:10px;box-shadow:0 10px 24px rgba(18,63,110,.12); }
+        .assignee-suggestion { display:block;width:100%;padding:9px 12px;border:0;background:white;text-align:left;color:#475569;font-size:12px;cursor:pointer; }
+        .assignee-suggestion:hover { background:rgba(18,63,110,.06);color:#123f6e; }
         @media (max-width: 640px) {
             .tasks-toolbar { grid-template-columns: 1fr; align-items: stretch; }
             .tasks-new-button { justify-self: stretch; justify-content: center; }
@@ -49,7 +53,10 @@
                 <option value="alta" {{ request('priority')=='alta'?'selected':'' }}>Alta</option>
                 <option value="urgente" {{ request('priority')=='urgente'?'selected':'' }}>Urgente</option>
             </select>
-            <input class="tasks-filter-field" type="text" name="assignee" value="{{ request('assignee') }}" placeholder="Buscar usuario asignado..." style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;outline:none">
+            <div class="assignee-search-wrap" data-assignee-search>
+                <input class="tasks-filter-field" type="text" name="assignee" value="{{ request('assignee') }}" placeholder="Buscar usuario asignado..." autocomplete="off" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;outline:none">
+                <div class="assignee-suggestions" data-assignee-suggestions hidden></div>
+            </div>
             <button type="submit" class="btn-secondary" style="padding:9px 16px;font-size:13px">
                 <i data-lucide="search" style="width:14px;height:14px"></i> Buscar
             </button>
@@ -178,5 +185,29 @@
 
     <div style="margin-top:16px">{{ $tasks->links() }}</div>
 
-    <script>setTimeout(() => lucide.createIcons(), 300);</script>
+    <script>
+        setTimeout(() => lucide.createIcons(), 300);
+        document.addEventListener('DOMContentLoaded', () => {
+            const wrap = document.querySelector('[data-assignee-search]');
+            const input = wrap?.querySelector('input[name="assignee"]');
+            const suggestions = wrap?.querySelector('[data-assignee-suggestions]');
+            const users = @json($assignees->map(fn ($user) => trim($user->name.' '.($user->last_name ?? '')))->values());
+            if (!input || !suggestions) return;
+
+            const normalize = value => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            const render = () => {
+                const term = normalize(input.value.trim());
+                const matches = term.length < 2 ? [] : users.filter(user => normalize(user).includes(term)).slice(0, 8);
+                suggestions.innerHTML = matches.map(user => `<button type="button" class="assignee-suggestion" data-assignee-value="${user.replace(/"/g, '&quot;')}">${user}</button>`).join('');
+                suggestions.hidden = matches.length === 0;
+                suggestions.querySelectorAll('[data-assignee-value]').forEach(button => button.addEventListener('click', () => {
+                    input.value = button.dataset.assigneeValue;
+                    suggestions.hidden = true;
+                }));
+            };
+            input.addEventListener('input', render);
+            input.addEventListener('focus', render);
+            document.addEventListener('click', event => { if (!wrap.contains(event.target)) suggestions.hidden = true; });
+        });
+    </script>
 </x-layouts.app>
