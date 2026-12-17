@@ -51,7 +51,7 @@ class FinancialReciprocalTest extends TestCase
 
         $this->assertNotNull($financialItem);
         $this->assertEquals('landmark', $financialItem['icon']);
-        $this->assertCount(1, $financialItem['children']);
+        $this->assertCount(2, $financialItem['children']);
         $this->assertEquals('Reciprocas', $financialItem['children'][0]['name']);
         $this->assertEquals('financial.reciprocals.index', $financialItem['children'][0]['route']);
     }

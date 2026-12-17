@@ -20,6 +20,8 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\TaskController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\ClosingScheduleController;
+use App\Http\Controllers\ClosingScheduleSettingsController;
 use App\Http\Controllers\FinancialReciprocalController;
 use App\Http\Controllers\IncidentController;
 use App\Http\Controllers\IncidentOptionController;
@@ -147,6 +149,45 @@ Route::middleware('auth')->group(function (): void {
         Route::get('{incident}/evidencias/{attachment}/ver', [IncidentController::class, 'preview'])->name('attachments.preview');
         Route::get('{incident}/pdf', [IncidentController::class, 'pdf'])->name('pdf');
         Route::post('{incident}/comentarios', [IncidentController::class, 'addComment'])->name('comments.add');
+    });
+
+    Route::prefix('financiera/cronograma-cierre')->name('financial.closing.')->group(function (): void {
+        Route::get('/', [ClosingScheduleController::class, 'index'])->name('index')->middleware('permission:closing.view_own,closing.view_all');
+        Route::get('/exportar', [ClosingScheduleController::class, 'export'])->name('export')->middleware('permission:closing.export');
+        Route::get('/actividades/crear', [ClosingScheduleController::class, 'create'])->name('create')->middleware('permission:closing.create');
+        Route::post('/actividades', [ClosingScheduleController::class, 'store'])->name('store')->middleware('permission:closing.create');
+        Route::get('/actividades/{activity}/editar', [ClosingScheduleController::class, 'edit'])->name('edit')->whereNumber('activity')->middleware('permission:closing.edit');
+        Route::put('/actividades/{activity}', [ClosingScheduleController::class, 'update'])->name('update')->whereNumber('activity')->middleware('permission:closing.edit');
+        Route::post('/actividades/{activity}/toggle', [ClosingScheduleController::class, 'toggle'])->name('toggle')->whereNumber('activity')->middleware('permission:closing.toggle');
+        Route::patch('/actividades/{activity}/meses/{month}', [ClosingScheduleController::class, 'updateCell'])->name('cell')->whereNumber(['activity', 'month'])->middleware('permission:closing.edit,closing.status');
+        Route::get('/importar', [ClosingScheduleController::class, 'importForm'])->name('import.form')->middleware('permission:closing.import');
+        Route::post('/importar', [ClosingScheduleController::class, 'import'])->name('import')->middleware('permission:closing.import');
+        Route::get('/plantilla', [ClosingScheduleController::class, 'template'])->name('template')->middleware('permission:closing.import');
+        Route::get('/alertas', [ClosingScheduleController::class, 'alerts'])->name('alerts')->middleware('permission:closing.alerts');
+        Route::post('/alertas/ejecutar', [ClosingScheduleController::class, 'runAlerts'])->name('alerts.run')->middleware('permission:closing.settings');
+
+        Route::prefix('ajustes')->name('settings.')->middleware('permission:closing.settings')->group(function (): void {
+            Route::get('/', [ClosingScheduleSettingsController::class, 'index'])->name('index');
+            Route::post('/anios', [ClosingScheduleSettingsController::class, 'storeYear'])->name('years.store');
+            Route::post('/anios/{schedule}/toggle', [ClosingScheduleSettingsController::class, 'toggleYear'])->name('years.toggle')->whereNumber('schedule');
+            Route::post('/anios/{schedule}/validar-propuestas', [ClosingScheduleSettingsController::class, 'validateProposals'])->name('years.validate')->whereNumber('schedule');
+            Route::post('/areas', [ClosingScheduleSettingsController::class, 'storeArea'])->name('areas.store');
+            Route::put('/areas/{area}', [ClosingScheduleSettingsController::class, 'updateArea'])->name('areas.update')->whereNumber('area');
+            Route::post('/areas/fusionar', [ClosingScheduleSettingsController::class, 'mergeAreas'])->name('areas.merge');
+            Route::delete('/areas/alias/{alias}', [ClosingScheduleSettingsController::class, 'destroyAreaAlias'])->name('areas.alias.destroy')->whereNumber('alias');
+            Route::post('/areas/{area}/toggle', [ClosingScheduleSettingsController::class, 'toggleArea'])->name('areas.toggle')->whereNumber('area');
+            Route::post('/responsables', [ClosingScheduleSettingsController::class, 'storeResponsible'])->name('responsibles.store');
+            Route::put('/responsables/{responsible}', [ClosingScheduleSettingsController::class, 'updateResponsible'])->name('responsibles.update')->whereNumber('responsible');
+            Route::post('/responsables/fusionar', [ClosingScheduleSettingsController::class, 'mergeResponsibles'])->name('responsibles.merge');
+            Route::delete('/responsables/alias/{alias}', [ClosingScheduleSettingsController::class, 'destroyAlias'])->name('responsibles.alias.destroy')->whereNumber('alias');
+            Route::post('/responsables/{responsible}/toggle', [ClosingScheduleSettingsController::class, 'toggleResponsible'])->name('responsibles.toggle')->whereNumber('responsible');
+            Route::post('/campos', [ClosingScheduleSettingsController::class, 'storeField'])->name('fields.store');
+            Route::put('/campos/{field}', [ClosingScheduleSettingsController::class, 'updateField'])->name('fields.update')->whereNumber('field');
+            Route::post('/campos/{field}/toggle', [ClosingScheduleSettingsController::class, 'toggleField'])->name('fields.toggle')->whereNumber('field');
+            Route::post('/estados', [ClosingScheduleSettingsController::class, 'storeStatus'])->name('statuses.store');
+            Route::put('/estados/{status}', [ClosingScheduleSettingsController::class, 'updateStatus'])->name('statuses.update')->whereNumber('status');
+            Route::post('/estados/{status}/toggle', [ClosingScheduleSettingsController::class, 'toggleStatus'])->name('statuses.toggle')->whereNumber('status');
+        });
     });
 
     Route::prefix('financiera/reciprocas')->name('financial.reciprocals.')->group(function (): void {

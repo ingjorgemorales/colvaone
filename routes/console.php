@@ -12,3 +12,8 @@ Schedule::command('tasks:send-overdue-reminders')
     ->dailyAt('08:00')
     ->timezone('America/Bogota')
     ->withoutOverlapping();
+
+Schedule::command('cierre:enviar-alertas')
+    ->dailyAt('07:00')
+    ->timezone('America/Bogota')
+    ->withoutOverlapping();

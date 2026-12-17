@@ -147,6 +147,20 @@ class RoleController extends Controller
                     'reciprocals.import' => 'Importar operaciones recíprocas',
                 ],
             ],
+            'financial_closing' => [
+                'name' => 'Financiera - Cronograma Cierre',
+                'items' => [
+                    'closing.view_own' => 'Ver actividades propias (solo aquellas en las que es responsable)',
+                    'closing.view_all' => 'Ver todas las actividades (sin importar el responsable)',
+                    'closing.create' => 'Crear actividades del cronograma',
+                    'closing.edit' => 'Editar actividades y fechas (incluye edición directa en la tabla)',
+                    'closing.status' => 'Actualizar el estado de los vencimientos (pendiente, en proceso, completado)',
+                    'closing.toggle' => 'Activar/Desactivar actividades del cronograma',
+                    'closing.export' => 'Exportar cronograma a Excel',
+                    'closing.alerts' => 'Consultar el historial de alertas',
+                    'closing.settings' => 'Administrar ajustes del cronograma (años, áreas, responsables, campos y estados)',
+                ],
+            ],
             'indicators' => [
                 'name' => 'Indicadores',
                 'items' => [
