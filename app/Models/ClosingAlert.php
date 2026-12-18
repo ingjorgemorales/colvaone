@@ -75,6 +75,24 @@ class ClosingAlert extends BaseModel
         return $query->where('estado', self::STATUS_SCHEDULED);
     }
 
+    /**
+     * Destinatarios que muestra el historial. Una alerta programada aún no se envía, así que
+     * se calculan en vivo con los responsables y correos actuales de la actividad (los mismos
+     * que usará el envío). Las demás muestran lo guardado al procesarlas: a quién se envió.
+     *
+     * @return array{recipients: array<int, array{email:string, responsable:?string, tipo:string}>, without_email: array<int, string>, live: bool}
+     */
+    public function displayRecipients(): array
+    {
+        $activity = $this->deadline?->activity;
+
+        if ($this->estado === self::STATUS_SCHEDULED && $activity) {
+            return $activity->alertRecipients() + ['live' => true];
+        }
+
+        return ['recipients' => array_values($this->destinatarios ?? []), 'without_email' => [], 'live' => false];
+    }
+
     public function recipientEmails(): array
     {
         return collect($this->destinatarios ?? [])->pluck('email')->filter()->values()->all();

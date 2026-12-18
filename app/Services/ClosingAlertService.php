@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Mail\ClosingDeadlineAlertMail;
 use App\Models\ClosingAlert;
-use App\Models\ClosingResponsible;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
@@ -82,21 +81,8 @@ class ClosingAlertService
             return;
         }
 
-        $recipients = [];
-        $withoutEmail = [];
-
-        foreach ($activity->responsibles->where('is_active', true) as $responsible) {
-            /** @var ClosingResponsible $responsible */
-            $emails = $responsible->alertEmails();
-
-            if (! $emails) {
-                $withoutEmail[] = $responsible->nombre;
-            }
-
-            foreach ($emails as $email) {
-                $recipients[$email] ??= ['email' => $email, 'responsable' => $responsible->nombre, 'tipo' => 'para'];
-            }
-        }
+        ['recipients' => $list, 'without_email' => $withoutEmail] = $activity->alertRecipients();
+        $recipients = collect($list)->keyBy('email')->all();
 
         $note = $withoutEmail ? 'Responsables sin correo configurado: ' . implode(', ', $withoutEmail) . '.' : null;
 

@@ -393,7 +393,7 @@ class ClosingScheduleController extends Controller
 
         $alerts = ClosingAlert::query()
             ->tap($visible)
-            ->with(['deadline.activity.schedule', 'deadline.activity.area', 'deadline.activity.responsibles'])
+            ->with(['deadline.activity.schedule', 'deadline.activity.area', 'deadline.activity.responsibles.user'])
             ->when(array_key_exists($status, ClosingAlert::STATUSES), fn (Builder $q) => $q->where('estado', $status))
             ->when(array_key_exists($type, ClosingAlert::TYPES), fn (Builder $q) => $q->where('tipo', $type))
             ->when($from, fn (Builder $q) => $q->whereDate('fecha_programada', '>=', $from))
@@ -401,7 +401,12 @@ class ClosingScheduleController extends Controller
             ->when($search !== '', fn (Builder $q) => $q->where(function (Builder $s) use ($search): void {
                 $s->where('destinatarios', 'like', "%{$search}%")
                     ->orWhereHas('deadline.activity', fn ($a) => $a->where('concepto', 'like', "%{$search}%"))
-                    ->orWhereHas('deadline.activity.responsibles', fn ($r) => $r->where('nombre', 'like', "%{$search}%"));
+                    ->orWhereHas('deadline.activity.responsibles', fn ($r) => $r->where('nombre', 'like', "%{$search}%"))
+                    // Las programadas muestran los correos actuales de los responsables.
+                    ->orWhere(fn (Builder $p) => $p->where('estado', ClosingAlert::STATUS_SCHEDULED)
+                        ->whereHas('deadline.activity.responsibles', fn ($r) => $r->where('responsables_cierre.is_active', true)
+                            ->where(fn ($e) => $e->where('correos', 'like', "%{$search}%")
+                                ->orWhereHas('user', fn ($u) => $u->where('is_active', true)->where('email', 'like', "%{$search}%")))));
             }))
             ->orderByRaw('CASE WHEN estado = ? THEN 1 ELSE 0 END', [ClosingAlert::STATUS_SCHEDULED])
             ->orderByDesc('fecha_programada')

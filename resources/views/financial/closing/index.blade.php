@@ -79,7 +79,7 @@
         .cell-month[data-editable] { cursor: pointer; }
         .cell-month[data-editable]:hover, .cell-month[data-editable]:focus { outline: none; box-shadow: inset 0 0 0 2px #123f6e; }
         .cell-month.is-month { box-shadow: inset 0 0 0 1px rgba(18,63,110,.35); }
-        .cell-month.has-review { background-image: linear-gradient(135deg, rgba(250,204,21,.35) 0, rgba(250,204,21,.35) 10px, transparent 10px); }
+        /* .cell-month.has-review y .flag-review toman el color de "Requiere revisión" (Ajustes > Estados). */
         .cell-date { display: block; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; font-size: 12.5px; }
         .cell-meta { display: block; font-size: 11px; color: #64748b; margin-top: 1px; text-transform: capitalize; }
         .cell-meta strong { color: var(--ind); text-transform: none; }
@@ -88,7 +88,7 @@
         /* En flujo (debajo de la fecha) para que nunca se superpongan con ella en columnas angostas. */
         .cell-flags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
         .cell-flags svg { width: 12px; height: 12px; }
-        .flag-review { color: #ca8a04; } .flag-note { color: #2563eb; } .flag-formula { color: #94a3b8; }
+        .flag-note { color: #2563eb; } .flag-formula { color: #94a3b8; }
 
         .section-row td { background: #eef4fb; border-bottom: 1px solid #bfd3ea; padding: 7px 10px; scroll-margin-top: 60px; }
         .section-row.is-general td { background: #f4f6f9; border-bottom-color: #dbe2ea; }
@@ -236,19 +236,6 @@
                     <a href="{{ route('financial.closing.index', ['anio' => $schedule->anio]) }}" class="btn-pill-danger"><i data-lucide="x"></i> Limpiar</a>
                 @endif
             </form>
-
-            <div class="legend" aria-label="Convenciones">
-                <span class="ind-vencido"><i class="swatch"></i> Vencido</span>
-                <span class="ind-hoy"><i class="swatch"></i> Vence hoy</span>
-                <span class="ind-proximo"><i class="swatch"></i> Próximo a vencer ({{ $days }} días)</span>
-                <span class="ind-abierto"><i class="swatch"></i> Pendiente / en proceso</span>
-                <span class="ind-completado"><i class="swatch"></i> Completado</span>
-                <span class="ind-sin_fecha"><i class="swatch"></i> Sin fecha programada</span>
-                <span class="ind-no_aplica"><i class="swatch"></i> N/A</span>
-                <span><i data-lucide="alert-triangle" style="width: 13px; height: 13px; color: #ca8a04"></i> Requiere revisión</span>
-                <span><i data-lucide="message-square-text" style="width: 13px; height: 13px; color: #2563eb"></i> Observaciones</span>
-                <span><i data-lucide="sigma" style="width: 13px; height: 13px; color: #94a3b8"></i> Calculada en Excel</span>
-            </div>
 
             <div class="closing-card grid-card">
                 <div class="closing-card-header">

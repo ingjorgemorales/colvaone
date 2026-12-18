@@ -137,44 +137,52 @@ class ClosingDeadline extends BaseModel
     }
 
     /**
-     * Estado que se muestra en la tabla.
+     * Estado que se muestra en la tabla. "No aplica", "Sin fecha", "Vencido", "Vence hoy" y
+     * "Próximo a vencer" los calcula el sistema; "Pendiente / en proceso" y "Completado"
+     * muestran el estado asignado. El color sale de Ajustes > Estados.
      *
-     * @return array{key:string, label:string, color:?string, status:?string}
+     * @return array{key:string, label:string, color:string, background:string, status:?string, status_key:?string}
      */
     public function indicator(?CarbonInterface $today = null, int $daysAhead = 5): array
     {
         $status = $this->currentStatus();
+        $result = fn (string $key, string $label, ?ClosingStatus $colorFrom = null): array => [
+            'key' => $key,
+            'label' => $label,
+            'color' => $color = ClosingStatus::indicatorColor($key, $colorFrom),
+            'background' => ClosingStatus::indicatorBackground($key, $color),
+            'status' => $status?->nombre,
+            'status_key' => $status?->clave,
+        ];
 
         if ($this->no_aplica) {
-            return ['key' => 'no_aplica', 'label' => 'No aplica', 'color' => null, 'status' => null];
+            return ['status' => null, 'status_key' => null] + $result('no_aplica', 'No aplica');
         }
 
         if (! $this->fecha_vencimiento) {
-            return ['key' => 'sin_fecha', 'label' => 'Sin fecha programada', 'color' => null, 'status' => $status?->nombre];
+            return $result('sin_fecha', 'Sin fecha programada');
         }
 
         if ($status?->isClosed()) {
-            return ['key' => 'completado', 'label' => $status->nombre, 'color' => $status->color, 'status' => $status->nombre];
+            return $result('completado', $status->nombre, $status);
         }
 
         $today = Carbon::instance(($today ?? today())->toDateTime())->startOfDay();
         $date = $this->fecha_vencimiento->copy()->startOfDay();
 
         if ($date->lt($today)) {
-            $overdue = ClosingStatus::byKey(ClosingStatus::OVERDUE);
-
-            return ['key' => 'vencido', 'label' => $overdue?->nombre ?? 'Vencido', 'color' => $overdue?->color, 'status' => $status?->nombre];
+            return $result('vencido', ClosingStatus::byKey(ClosingStatus::OVERDUE)?->nombre ?? 'Vencido');
         }
 
         if ($date->eq($today)) {
-            return ['key' => 'hoy', 'label' => 'Vence hoy', 'color' => null, 'status' => $status?->nombre];
+            return $result('hoy', 'Vence hoy');
         }
 
         if ($date->lte($today->copy()->addDays($daysAhead))) {
-            return ['key' => 'proximo', 'label' => 'Próximo a vencer', 'color' => null, 'status' => $status?->nombre];
+            return $result('proximo', 'Próximo a vencer');
         }
 
-        return ['key' => 'abierto', 'label' => $status?->nombre ?? 'Pendiente', 'color' => $status?->color, 'status' => $status?->nombre];
+        return $result('abierto', $status?->nombre ?? 'Pendiente', $status);
     }
 
     public function monthName(): string

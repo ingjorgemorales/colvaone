@@ -5,13 +5,30 @@
     /* Sub-navegación */
     .closing-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
     .closing-tabs, .closing-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    /* Pestañas: blancas con texto azul (visibles sobre el fondo); la activa en azul oscuro. */
     .closing-tab {
-        display: inline-flex; align-items: center; gap: 7px; padding: 10px 18px; border-radius: 9999px; min-height: 42px;
-        font-size: 13.5px; font-weight: 600; text-decoration: none; color: #64748b; background: #f1f5f9; border: 1px solid #e2e8f0; transition: all .2s ease;
+        display: inline-flex; align-items: center; gap: 8px; padding: 6px 18px 6px 6px; border-radius: 9999px; min-height: 42px;
+        font-size: 13.5px; font-weight: 600; text-decoration: none; color: #1e4f85; background: #fff;
+        border: 1px solid rgba(18,63,110,.18); box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 1px 3px rgba(18,63,110,.06);
+        transition: background-color .2s ease, color .2s ease, border-color .2s ease, box-shadow .2s ease, transform .2s ease;
     }
-    .closing-tab:hover { color: #123f6e; background: #e2e8f0; }
-    .closing-tab.active { background: #123f6e; color: #fff; border-color: #123f6e; box-shadow: 0 3px 10px rgba(18,63,110,.18); }
-    .closing-tab svg, .closing-tab i { width: 15px; height: 15px; }
+    .closing-tab > svg, .closing-tab > i {
+        flex-shrink: 0; width: 28px; height: 28px; padding: 6px; border-radius: 9999px; box-sizing: border-box;
+        background: rgba(18,63,110,.08); color: #123f6e; transition: background-color .2s ease, color .2s ease;
+    }
+    .closing-tab:hover {
+        color: #123f6e; background: #eef4fb; border-color: rgba(18,63,110,.45);
+        box-shadow: 0 4px 12px rgba(18,63,110,.14); transform: translateY(-1px);
+    }
+    .closing-tab:hover > svg, .closing-tab:hover > i { background: #123f6e; color: #fff; }
+    .closing-tab:focus-visible { outline: 3px solid rgba(37,99,235,.35); outline-offset: 2px; }
+    .closing-tab.active {
+        background: linear-gradient(135deg, #1a4d82 0%, #123f6e 55%, #0d2e52 100%); color: #fff; border-color: #123f6e;
+        box-shadow: 0 4px 14px rgba(18,63,110,.28);
+    }
+    .closing-tab.active > svg, .closing-tab.active > i { background: rgba(255,255,255,.16); color: #fff; }
+    .closing-tab.active:hover { color: #fff; transform: translateY(-1px); box-shadow: 0 6px 18px rgba(18,63,110,.34); }
+    @media (prefers-reduced-motion: reduce) { .closing-tab, .closing-tab:hover { transition: none; transform: none; } }
 
     /* Botones */
     .btn-pill-primary, .btn-pill-secondary, .btn-pill-danger {
@@ -118,17 +135,8 @@
     .alert-info { color: #1e3a8a; background: #eff6ff; border: 1px solid #bfdbfe; }
 
     /* Indicadores visuales de vencimiento (tabla y leyenda) */
-    .ind-vencido { --ind: #dc2626; --ind-bg: #fef2f2; }
-    .ind-hoy { --ind: #ea580c; --ind-bg: #fff7ed; }
-    .ind-proximo { --ind: #d97706; --ind-bg: #fffbeb; }
-    .ind-abierto { --ind: #2563eb; --ind-bg: #ffffff; }
-    .ind-completado { --ind: #16a34a; --ind-bg: #f0fdf4; }
-    .ind-sin_fecha { --ind: #cbd5e1; --ind-bg: #ffffff; }
-    .ind-no_aplica { --ind: #94a3b8; --ind-bg: #f8fafc; }
-    .ind-revision { --ind: #ca8a04; --ind-bg: #fefce8; }
-    .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; color: #475569; margin-bottom: 12px; }
-    .legend span { display: inline-flex; align-items: center; gap: 6px; }
-    .legend .swatch { width: 14px; height: 14px; border-radius: 4px; background: var(--ind-bg); border: 1px solid var(--ind); border-left-width: 4px; }
+    /* Colores de los indicadores: salen de Ajustes > Estados (estados y condiciones calculadas). */
+    {!! \App\Models\ClosingStatus::indicatorCss() !!}
 
     /* Modal */
     .closing-modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; }

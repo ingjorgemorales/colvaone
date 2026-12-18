@@ -483,7 +483,7 @@
                     @endphp
 
                     <div class="header-actions">
-                    <a href="{{ route('manual.show') }}" target="_blank" rel="noopener noreferrer" title="Manual de usuario" class="header-manual" style="width:36px;height:36px;border-radius:10px;border:1px solid rgba(18,63,110,0.08);background:white;display:grid;place-items:center;cursor:pointer;transition:all 0.2s;text-decoration:none;flex-shrink:0" onmouseover="this.style.background='rgba(18,63,110,0.04)'" onmouseout="this.style.background='white'">
+                    <a href="{{ \App\Http\Controllers\ManualController::publicUrl() }}" target="_blank" rel="noopener noreferrer" title="Manual de usuario" class="header-manual" style="width:36px;height:36px;border-radius:10px;border:1px solid rgba(18,63,110,0.08);background:white;display:grid;place-items:center;cursor:pointer;transition:all 0.2s;text-decoration:none;flex-shrink:0" onmouseover="this.style.background='rgba(18,63,110,0.04)'" onmouseout="this.style.background='white'">
                         <i data-lucide="circle-help" style="width:18px;height:18px;color:#64748b"></i>
                     </a>
 

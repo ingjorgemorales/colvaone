@@ -106,11 +106,19 @@
                                     @if($alert->deadline)<div class="muted" style="font-size: 11.5px">Período {{ $alert->deadline->monthName() }} {{ $activity?->schedule?->anio }}</div>@endif
                                 </td>
                                 <td style="min-width: 200px; font-size: 12.5px">
-                                    @forelse($alert->destinatarios ?? [] as $recipient)
-                                        <div>{{ $recipient['email'] }} <span class="muted">{{ $recipient['tipo'] === 'copia' ? '(copia)' : ($recipient['responsable'] ? '· ' . $recipient['responsable'] : '') }}</span></div>
+                                    @php $shown = $alert->displayRecipients(); @endphp
+                                    @forelse($shown['recipients'] as $recipient)
+                                        <div>{{ $recipient['email'] }} <span class="muted">{{ ($recipient['tipo'] ?? 'para') === 'copia' ? '(copia)' : (! empty($recipient['responsable']) ? '· ' . $recipient['responsable'] : '') }}</span></div>
                                     @empty
-                                        <span class="muted">{{ $alert->estado === 'programada' ? 'Se definen al enviar' : '—' }}</span>
+                                        @if($shown['live'])
+                                            <span style="color: #b45309">Sin responsables con correo</span>
+                                        @else
+                                            <span class="muted">—</span>
+                                        @endif
                                     @endforelse
+                                    @if($shown['without_email'])
+                                        <div style="font-size: 11.5px; color: #b45309; margin-top: 2px">Sin correo: {{ implode(', ', $shown['without_email']) }}</div>
+                                    @endif
                                 </td>
                                 <td style="min-width: 160px">
                                     <span class="status-badge {{ $badge[$alert->estado] ?? 'badge-muted' }}">{{ \App\Models\ClosingAlert::STATUSES[$alert->estado] ?? $alert->estado }}</span>

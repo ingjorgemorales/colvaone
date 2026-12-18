@@ -15,10 +15,11 @@
         .grid-resp-user { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; }
         .resp-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; font-size: 13.5px; color: #1e293b; }
         .grid-field { grid-template-columns: minmax(0, 1fr) 170px minmax(0, 1fr) auto; }
+        .grid-field.no-options { grid-template-columns: minmax(0, 1fr) 170px auto; }
         .grid-status { grid-template-columns: minmax(0, 1fr) 70px 200px 80px auto; }
         .grid-year { grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr) auto; }
         @media (max-width: 960px) {
-            .grid-resp-user, .grid-field, .grid-status, .grid-year { grid-template-columns: minmax(0, 1fr); }
+            .grid-resp-user, .grid-field, .grid-field.no-options, .grid-status, .grid-year { grid-template-columns: minmax(0, 1fr); }
             .add-grid .btn-pill-primary, .inline-form .btn-pill-primary { width: 100%; }
         }
         .row-actions { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
@@ -569,7 +570,8 @@
             <div class="closing-card">
                 <div class="closing-card-header"><div><h3>Nuevo campo adicional</h3><p>Los campos adicionales aparecen en el formulario de actividades y en la exportación a Excel.</p></div></div>
                 <div class="closing-card-body">
-                    <form method="POST" action="{{ route('financial.closing.settings.fields.store') }}" class="add-grid grid-field">
+                    @php $newFieldIsList = old('tipo') === 'seleccion'; @endphp
+                    <form method="POST" action="{{ route('financial.closing.settings.fields.store') }}" id="new-field-form" class="add-grid grid-field {{ $newFieldIsList ? '' : 'no-options' }}">
                         @csrf
                         <div>
                             <label class="form-label" for="field-etiqueta">Nombre del campo <span class="req">*</span></label>
@@ -583,9 +585,10 @@
                                 @endforeach
                             </select>
                         </div>
-                        <div>
-                            <label class="form-label" for="field-opciones">Opciones (una por línea, solo para listas)</label>
-                            <textarea id="field-opciones" name="opciones" rows="2" class="form-textarea" placeholder="Athento&#10;Correo&#10;Invoway">{{ old('opciones') }}</textarea>
+                        {{-- Solo se muestra (y es obligatorio) cuando el tipo es "Lista de opciones". --}}
+                        <div id="field-opciones-wrap" @unless($newFieldIsList) hidden @endunless>
+                            <label class="form-label" for="field-opciones">Opciones (una por línea, solo para listas) <span class="req">*</span></label>
+                            <textarea id="field-opciones" name="opciones" rows="2" class="form-textarea" placeholder="Athento&#10;Correo&#10;Invoway" @if($newFieldIsList) required @else disabled @endif>{{ old('opciones') }}</textarea>
                         </div>
                         <div style="display: grid; gap: 6px">
                             <label class="form-check"><input type="checkbox" name="obligatorio" value="1" @checked(old('obligatorio'))> Obligatorio</label>
@@ -595,6 +598,26 @@
                     </form>
                 </div>
             </div>
+
+            <script>
+                (function () {
+                    const form = document.getElementById('new-field-form');
+                    const type = document.getElementById('field-tipo');
+                    const wrap = document.getElementById('field-opciones-wrap');
+                    const options = document.getElementById('field-opciones');
+
+                    function syncOptions() {
+                        const isList = type.value === 'seleccion';
+                        wrap.hidden = !isList;
+                        options.disabled = !isList;
+                        options.required = isList;
+                        form.classList.toggle('no-options', !isList);
+                    }
+
+                    type.addEventListener('change', syncOptions);
+                    syncOptions();
+                })();
+            </script>
 
             @if($customFields->isNotEmpty())
                 <div class="closing-card">
@@ -641,8 +664,8 @@
             <div class="closing-card">
                 <div class="closing-card-header">
                     <div>
-                        <h3>Estados de los vencimientos</h3>
-                        <p>Cada vencimiento mensual tiene su propio estado: una actividad puede estar completada en enero y pendiente en febrero. "Vencido" lo calcula el sistema cuando la fecha pasó y el estado sigue abierto.</p>
+                        <h3>Estados configurables</h3>
+                        <p>Son los estados que se asignan a cada vencimiento mensual: una actividad puede estar completada en enero y pendiente en febrero. Su color se usa en la tabla del cronograma y en las tarjetas "Pendientes / en proceso" y "Completados".</p>
                     </div>
                 </div>
                 <div class="closing-table-wrap">
@@ -677,6 +700,41 @@
                                                 <button type="submit" class="action-btn {{ $status->is_active ? 'danger' : '' }}" title="{{ $status->is_active ? 'Desactivar' : 'Activar' }}"><i data-lucide="{{ $status->is_active ? 'power-off' : 'power' }}"></i></button>
                                             </form>
                                         @endunless
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="closing-card">
+                <div class="closing-card-header">
+                    <div>
+                        <h3>Condiciones calculadas por el sistema</h3>
+                        <p>El sistema las asigna solo, según la fecha y los datos de cada vencimiento; no se eligen manualmente ni cambian las alertas. Solo se configura su color, que se aplica en la tabla del cronograma y en las tarjetas de indicadores.</p>
+                    </div>
+                </div>
+                <div class="closing-table-wrap">
+                    <table class="closing-table">
+                        <thead><tr><th>Condición</th><th style="min-width: 260px">Cuándo aplica</th><th>Color</th></tr></thead>
+                        <tbody>
+                            @foreach($conditions as $condition)
+                                @php $color = \App\Models\ClosingStatus::conditionColor($condition['key']); @endphp
+                                <tr>
+                                    <td style="white-space: nowrap">
+                                        <span class="status-badge" style="background: {{ $color }}1a; color: {{ \App\Models\ClosingStatus::readableText($color) }}; border-color: {{ $color }}55">{{ $condition['status']?->nombre ?? $condition['default']['nombre'] }}</span>
+                                        <div class="muted" style="font-size: 11.5px; margin-top: 4px">Calculado por el sistema</div>
+                                    </td>
+                                    <td class="muted" style="font-size: 12.5px">{{ $condition['regla'] }}</td>
+                                    <td>
+                                        @if($condition['status'])
+                                            <form method="POST" action="{{ route('financial.closing.settings.statuses.update', $condition['status']) }}" class="inline-form" style="grid-template-columns: 60px auto">
+                                                @csrf @method('PUT')
+                                                <input type="color" name="color" class="form-input" value="{{ $color }}" aria-label="Color de {{ $condition['status']->nombre }}">
+                                                <button type="submit" class="action-btn" title="Guardar color"><i data-lucide="save"></i></button>
+                                            </form>
+                                        @endif
                                     </td>
                                 </tr>
                             @endforeach

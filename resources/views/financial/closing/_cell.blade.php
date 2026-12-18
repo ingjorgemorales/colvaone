@@ -2,7 +2,7 @@
     /** @var \App\Models\ClosingDeadline|null $deadline */
     $indicator = $deadline
         ? $deadline->indicator($today, $days)
-        : ['key' => 'sin_fecha', 'label' => 'Sin fecha programada', 'color' => null, 'status' => null];
+        : ['key' => 'sin_fecha', 'label' => 'Sin fecha programada', 'color' => $sinFechaColor = \App\Models\ClosingStatus::indicatorColor('sin_fecha'), 'background' => \App\Models\ClosingStatus::indicatorBackground('sin_fecha', $sinFechaColor), 'status' => null, 'status_key' => null];
     $needsReview = $deadline && ($deadline->requiere_revision || $deadline->es_propuesta);
     $canEditDates = $canEditDates ?? auth()->user()->hasPermission('closing.edit');
     $canEditStatus = $canEditStatus ?? ($canEditDates || auth()->user()->hasPermission('closing.status'));
@@ -38,6 +38,7 @@
 <td class="cell-month ind-{{ $indicator['key'] }} {{ $needsReview ? 'has-review' : '' }} {{ ($highlightMonth ?? null) === $month ? 'is-month' : '' }}"
     data-cell="{{ json_encode($payload) }}"
     @if($editable) data-editable="1" tabindex="0" role="button" aria-label="Editar {{ $monthName }}: {{ \Illuminate\Support\Str::limit($activity->concepto, 40) }}" @endif
+    style="--ind: {{ $indicator['color'] }}; --ind-bg: {{ $indicator['background'] }}"
     title="{{ $tooltip }}">
     @if($deadline?->no_aplica)
         <span class="cell-na">N/A</span>
@@ -47,7 +48,7 @@
             {{ mb_substr(\App\Models\ClosingDeadline::WEEKDAYS[$deadline->fecha_vencimiento->dayOfWeek], 0, 3) }}
             @if(in_array($indicator['key'], ['vencido', 'hoy', 'proximo', 'completado'], true))
                 · <strong>{{ $indicator['label'] }}</strong>
-            @elseif($indicator['status'] && $indicator['key'] === 'abierto' && $indicator['label'] !== 'Pendiente')
+            @elseif($indicator['status'] && $indicator['key'] === 'abierto' && $indicator['status_key'] !== \App\Models\ClosingStatus::PENDING)
                 · <span style="color: {{ $indicator['color'] }}; font-weight: 700">{{ $indicator['label'] }}</span>
             @endif
         </span>

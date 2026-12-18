@@ -180,6 +180,34 @@ class ClosingActivity extends BaseModel
         return $this->responsibles->pluck('nombre')->implode($glue);
     }
 
+    /**
+     * Destinatarios actuales de las alertas de la actividad: los correos de sus responsables
+     * activos (usuario de ColvaOne vinculado + correos configurados en Ajustes). Lo usan el
+     * envío y el historial, así lo que se muestra en una alerta programada es lo que se enviará.
+     *
+     * @return array{recipients: array<int, array{email:string, responsable:string, tipo:string}>, without_email: array<int, string>}
+     */
+    public function alertRecipients(): array
+    {
+        $recipients = [];
+        $withoutEmail = [];
+
+        foreach ($this->responsibles->where('is_active', true) as $responsible) {
+            /** @var ClosingResponsible $responsible */
+            $emails = $responsible->alertEmails();
+
+            if (! $emails) {
+                $withoutEmail[] = $responsible->nombre;
+            }
+
+            foreach ($emails as $email) {
+                $recipients[$email] ??= ['email' => $email, 'responsable' => $responsible->nombre, 'tipo' => 'para'];
+            }
+        }
+
+        return ['recipients' => array_values($recipients), 'without_email' => $withoutEmail];
+    }
+
     public function customValue(string $key): mixed
     {
         return $this->campos_extra[$key] ?? null;

@@ -1143,6 +1143,48 @@ class ClosingScheduleTest extends TestCase
             ->assertSee('Programada');
     }
 
+    public function test_scheduled_alerts_show_current_recipients_and_sent_alerts_keep_real_ones(): void
+    {
+        Mail::fake();
+        $activity = $this->makeActivity([3 => '2027-03-26'], ['dugar@colvanet.com']);
+        $user = $this->userWith(['closing.view_all', 'closing.alerts']);
+        $page = fn () => $this->actingAs($user)->get(route('financial.closing.alerts'))->assertOk();
+
+        // Programadas: los responsables y correos se ven desde el inicio.
+        $page()->assertSee('dugar@colvanet.com')->assertSee('Responsable 0')->assertDontSee('Se definen al enviar');
+
+        // Cambiar el correo y agregar un responsable (uno sin correo) se refleja de inmediato.
+        $first = $activity->responsibles->first();
+        $first->update(['correos' => 'nuevo@colvanet.com']);
+        $second = ClosingResponsible::query()->create(['nombre' => 'Responsable Nuevo', 'correos' => 'otro@colvanet.com', 'is_active' => true]);
+        $third = ClosingResponsible::query()->create(['nombre' => 'Sin Correo', 'is_active' => true]);
+        $activity->responsibles()->sync([$first->id_responsables_cierre, $second->id_responsables_cierre, $third->id_responsables_cierre]);
+
+        $page()->assertSee('nuevo@colvanet.com')->assertSee('otro@colvanet.com')
+            ->assertSee('Sin correo: Sin Correo')->assertDontSee('dugar@colvanet.com');
+
+        // La búsqueda por correo encuentra las alertas programadas.
+        $this->actingAs($user)->get(route('financial.closing.alerts', ['search' => 'otro@colvanet']))
+            ->assertOk()->assertSee('Provisiones de ingresos');
+
+        // Quitar responsables también se refleja.
+        $activity->responsibles()->sync([$third->id_responsables_cierre]);
+        $page()->assertSee('Sin responsables con correo')->assertDontSee('otro@colvanet.com');
+
+        // Al enviar, la alerta conserva los destinatarios reales aunque luego cambien.
+        $activity->responsibles()->sync([$first->id_responsables_cierre]);
+        $this->travelTo('2027-03-21 07:00:00');
+        $this->assertSame(1, app(ClosingAlertService::class)->run()['sent']);
+        $first->update(['correos' => 'cambiado@colvanet.com']);
+
+        $sent = ClosingAlert::query()->where('estado', ClosingAlert::STATUS_SENT)->first();
+        $this->assertSame(['nuevo@colvanet.com'], $sent->recipientEmails());
+        $this->assertSame(['nuevo@colvanet.com'], array_column($sent->displayRecipients()['recipients'], 'email'));
+
+        $pending = ClosingAlert::query()->scheduled()->first();
+        $this->assertSame(['cambiado@colvanet.com'], array_column($pending->displayRecipients()['recipients'], 'email'));
+    }
+
     // ------------------------------------------------------------------ Ajustes
 
     public function test_settings_tabs_render(): void
@@ -1441,6 +1483,26 @@ class ClosingScheduleTest extends TestCase
         $this->assertSame('CONTROL INTERNO', ClosingArea::nameResolver()('Contol  interno'));
     }
 
+    public function test_new_field_options_only_show_for_list_type(): void
+    {
+        $user = $this->userWith();
+        $url = route('financial.closing.settings.index', ['tab' => 'campos']);
+
+        // Tipo por defecto (texto): opciones ocultas y deshabilitadas, no obligatorias.
+        $html = $this->actingAs($user)->get($url)->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/id="field-opciones-wrap"\s+hidden\s*>/', $html);
+        $this->assertMatchesRegularExpression('/<textarea id="field-opciones"[^>]*\sdisabled\s*>/', $html);
+
+        // Al volver con un error de una lista, el campo queda visible y obligatorio.
+        $html = $this->actingAs($user)->withSession(['_old_input' => ['tipo' => 'seleccion']])->get($url)->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/id="field-opciones-wrap"\s*>/', $html);
+        $this->assertMatchesRegularExpression('/<textarea id="field-opciones"[^>]*\srequired\s*>/', $html);
+
+        // Para otros tipos el servidor no exige opciones.
+        $this->actingAs($user)->post(route('financial.closing.settings.fields.store'), ['etiqueta' => 'Medio', 'tipo' => 'texto'])
+            ->assertSessionHasNoErrors();
+    }
+
     public function test_custom_fields_are_configurable_and_validated(): void
     {
         $user = $this->userWith();
@@ -1485,6 +1547,134 @@ class ClosingScheduleTest extends TestCase
         $system = ClosingStatus::byKey(ClosingStatus::PENDING);
         $this->actingAs($user)->post(route('financial.closing.settings.statuses.toggle', $system));
         $this->assertTrue($system->fresh()->is_active);
+    }
+
+    public function test_computed_conditions_are_listed_apart_and_cannot_become_manual(): void
+    {
+        $user = $this->userWith();
+        $activity = $this->makeActivity([3 => '2027-03-26']);
+        $scheduled = ClosingAlert::query()->scheduled()->count();
+
+        // Todas las condiciones calculadas existen en el catálogo, ninguna es asignable.
+        foreach (ClosingStatus::CONDITIONS as $condition) {
+            $this->assertSame(ClosingStatus::TYPE_COMPUTED, ClosingStatus::byKey($condition['clave'])?->tipo, $condition['clave']);
+        }
+        $this->assertEqualsCanonicalizing(['pendiente', 'en_proceso', 'completado'], ClosingStatus::assignable()->pluck('clave')->all());
+
+        $this->actingAs($user)->get(route('financial.closing.settings.index', ['tab' => 'estados']))->assertOk()
+            ->assertSeeInOrder(['Estados configurables', 'Pendiente', 'En proceso', 'Completado', 'Condiciones calculadas por el sistema',
+                'Vencido', 'Vence hoy', 'Próximo a vencer', 'Sin fecha programada', 'No aplica', 'Requiere revisión']);
+
+        // Desde Ajustes solo cambia el color: el nombre y el tipo se ignoran.
+        $today = ClosingStatus::byKey('ind_hoy');
+        $this->actingAs($user)->put(route('financial.closing.settings.statuses.update', $today), ['nombre' => 'Otro', 'tipo' => 'abierto', 'color' => '#AA00BB'])
+            ->assertSessionHasNoErrors();
+        $today->refresh();
+        $this->assertSame(['Vence hoy', 'calculado', '#aa00bb'], [$today->nombre, $today->tipo, $today->color]);
+        $this->assertNotContains('ind_hoy', ClosingStatus::assignable()->pluck('clave')->all());
+
+        // No se pueden asignar ni desactivar, y las alertas no cambian.
+        $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 3]), ['fecha' => '2027-03-26', 'id_estados_cierre' => $today->id_estados_cierre])
+            ->assertUnprocessable();
+        $this->actingAs($user)->post(route('financial.closing.settings.statuses.toggle', $today));
+        $this->assertTrue($today->fresh()->is_active);
+        $this->assertSame($scheduled, ClosingAlert::query()->scheduled()->count());
+    }
+
+    public function test_missing_conditions_are_created_when_opening_states_settings(): void
+    {
+        $user = $this->userWith();
+        // Base de datos sin las condiciones nuevas (migración aún no ejecutada).
+        ClosingStatus::query()->whereIn('clave', ['ind_hoy', 'ind_proximo', 'ind_sin_fecha', 'ind_no_aplica', 'ind_revision'])->delete();
+        ClosingStatus::query()->where('clave', ClosingStatus::OVERDUE)->update(['color' => '#123456']);
+        ClosingStatus::flushCache();
+
+        $this->actingAs($user)->get(route('financial.closing.settings.index', ['tab' => 'estados']))->assertOk()
+            ->assertDontSee('Pendiente de actualizar la base de datos');
+
+        foreach (ClosingStatus::CONDITIONS as $condition) {
+            $this->assertNotNull(ClosingStatus::query()->where('clave', $condition['clave'])->where('tipo', ClosingStatus::TYPE_COMPUTED)->first(), $condition['clave']);
+        }
+        // Las existentes no se tocan y no se duplican al volver a abrir.
+        $this->assertSame('#123456', ClosingStatus::query()->where('clave', ClosingStatus::OVERDUE)->value('color'));
+        $this->actingAs($user)->get(route('financial.closing.settings.index', ['tab' => 'estados']))->assertOk();
+        $this->assertSame(1, ClosingStatus::query()->where('clave', 'ind_sin_fecha')->count());
+
+        // Ya se puede cambiar su color y se ve en el cronograma.
+        $this->actingAs($user)->put(route('financial.closing.settings.statuses.update', ClosingStatus::byKey('ind_sin_fecha')), ['color' => '#0f766e'])->assertSessionHasNoErrors();
+        $this->makeActivity([3 => '2027-03-26']);
+        $this->actingAs($user)->get(route('financial.closing.index', ['anio' => 2027]))->assertOk()
+            ->assertSee('.ind-sin_fecha { --ind: #0f766e;', false)
+            ->assertSee('class="cell-month ind-sin_fecha', false);
+    }
+
+    public function test_new_states_get_their_color_and_keep_alert_behavior(): void
+    {
+        Mail::fake();
+        $user = $this->userWith();
+        $activity = $this->makeActivity([3 => '2027-03-26', 4 => '2027-04-24']);
+
+        $this->actingAs($user)->post(route('financial.closing.settings.statuses.store'), ['nombre' => 'En revisión', 'color' => '#0E7490', 'tipo' => 'abierto'])->assertSessionHasNoErrors();
+        $this->actingAs($user)->post(route('financial.closing.settings.statuses.store'), ['nombre' => 'Entregado', 'color' => '#4D7C0F', 'tipo' => 'cerrado'])->assertSessionHasNoErrors();
+        $review = ClosingStatus::byKey('en_revision');
+        $delivered = ClosingStatus::byKey('entregado');
+        $this->assertSame(['#0e7490', 'abierto', '#4d7c0f', 'cerrado'], [$review->color, $review->tipo, $delivered->color, $delivered->tipo]);
+
+        $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 3]), ['fecha' => '2027-03-26', 'id_estados_cierre' => $review->id_estados_cierre])->assertOk();
+        $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 4]), ['fecha' => '2027-04-24', 'id_estados_cierre' => $delivered->id_estados_cierre])->assertOk();
+
+        // Abierto sigue con sus alertas; cerrado las cancela.
+        $byMonth = $activity->fresh()->deadlinesByMonth();
+        $this->assertSame(2, $byMonth[3]->alerts()->scheduled()->count());
+        $this->assertSame(0, $byMonth[4]->alerts()->scheduled()->count());
+
+        $html = $this->actingAs($user)->get(route('financial.closing.index', ['anio' => 2027]))->assertOk()
+            ->assertSee('En revisión')->assertSee('Entregado')->getContent();
+        $this->assertMatchesRegularExpression('/class="cell-month ind-abierto[^"]*"[^>]*style="--ind: #0e7490;/', $html);
+        $this->assertMatchesRegularExpression('/class="cell-month ind-completado[^"]*"[^>]*style="--ind: #4d7c0f;/', $html);
+    }
+
+    public function test_status_and_condition_colors_are_saved_and_shown_in_schedule(): void
+    {
+        $user = $this->userWith();
+        // 10/12 vencido, 15/12 hoy, 18/12 próximo, abril pendiente, mayo en proceso, junio completado, julio N/A.
+        $activity = $this->makeActivity([1 => '2026-12-10', 2 => '2026-12-15', 3 => '2026-12-18', 4 => '2027-04-20', 5 => '2027-05-20', 6 => '2027-06-20', 7 => 'N/A']);
+        $byMonth = $activity->deadlinesByMonth();
+        $byMonth[5]->update(['id_estados_cierre' => ClosingStatus::byKey(ClosingStatus::IN_PROGRESS)->id_estados_cierre]);
+        $byMonth[6]->update(['id_estados_cierre' => ClosingStatus::completedId()]);
+        $byMonth[2]->update(['requiere_revision' => true, 'nota_revision' => 'Validar']);
+
+        $colors = [
+            ClosingStatus::PENDING => '#111111', ClosingStatus::IN_PROGRESS => '#222222', ClosingStatus::COMPLETED => '#333333',
+            ClosingStatus::OVERDUE => '#444444', 'ind_hoy' => '#555555', 'ind_proximo' => '#666666',
+            'ind_sin_fecha' => '#777777', 'ind_no_aplica' => '#888888', 'ind_revision' => '#999999',
+        ];
+
+        foreach ($colors as $key => $color) {
+            $status = ClosingStatus::byKey($key);
+            $payload = $status->isComputed() ? ['color' => $color] : ['nombre' => $status->nombre, 'color' => $color, 'tipo' => $status->tipo, 'orden' => $status->orden];
+            $this->actingAs($user)->put(route('financial.closing.settings.statuses.update', $status), $payload)->assertSessionHasNoErrors();
+        }
+
+        // Se conservan (nueva lectura de la base de datos, como al recargar la página).
+        ClosingStatus::flushCache();
+        foreach ($colors as $key => $color) {
+            $this->assertSame($color, ClosingStatus::query()->where('clave', $key)->value('color'), $key);
+        }
+
+        $html = $this->actingAs($user)->get(route('financial.closing.index', ['anio' => 2027]))->assertOk()->getContent();
+
+        // Celdas de la tabla: cada una con el color de su estado o condición.
+        foreach (['#444444' => 'vencido', '#555555' => 'hoy', '#666666' => 'proximo', '#111111' => 'abierto', '#222222' => 'abierto', '#333333' => 'completado', '#888888' => 'no_aplica', '#777777' => 'sin_fecha'] as $color => $key) {
+            $this->assertMatchesRegularExpression('/class="cell-month ind-' . $key . '[^"]*"[^>]*style="--ind: ' . $color . ';/', $html, "{$key} {$color}");
+        }
+
+        // Tarjetas de indicadores y marca de revisión.
+        foreach (['vencido' => '#444444', 'hoy' => '#555555', 'proximo' => '#666666', 'abierto' => '#111111', 'completado' => '#333333', 'sin_fecha' => '#777777', 'no_aplica' => '#888888', 'revision' => '#999999'] as $key => $color) {
+            $this->assertStringContainsString(".ind-{$key} { --ind: {$color};", $html);
+        }
+        $this->assertStringContainsString('.flag-review { color: #999999; }', $html);
+        $this->assertStringContainsString('class="cell-month ind-hoy has-review', $html);
     }
 
     public function test_new_year_copies_structure_with_proposed_dates_pending_validation(): void

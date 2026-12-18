@@ -39,6 +39,11 @@ class ClosingScheduleSettingsController extends Controller
         $tab = array_key_exists($request->query('tab'), self::TABS) ? $request->query('tab') : 'anios';
         $search = trim((string) $request->query('buscar', ''));
 
+        if ($tab === 'estados') {
+            // Las condiciones calculadas siempre quedan disponibles para configurar su color.
+            ClosingStatus::ensureConditions();
+        }
+
         $responsibles = ClosingResponsible::query()
             ->with(['user', 'aliases'])
             ->withCount('activities')
@@ -63,7 +68,14 @@ class ClosingScheduleSettingsController extends Controller
             'linkedUserIds' => ClosingResponsible::query()->where('is_active', true)->whereNotNull('user_id')->pluck('user_id')->map(fn ($id) => (int) $id)->all(),
             'systemFields' => ClosingField::query()->where('es_sistema', true)->orderBy('orden')->get(),
             'customFields' => ClosingField::query()->custom()->orderBy('orden')->orderBy('id_campos_cierre')->get(),
-            'statuses' => ClosingStatus::query()->withCount('deadlines')->orderBy('orden')->orderBy('id_estados_cierre')->get(),
+            'statuses' => ClosingStatus::query()->where('tipo', '!=', ClosingStatus::TYPE_COMPUTED)->withCount('deadlines')->orderBy('orden')->orderBy('id_estados_cierre')->get(),
+            // Condiciones calculadas, en el orden en que el sistema las evalúa.
+            'conditions' => collect(ClosingStatus::CONDITIONS)->map(fn (array $c, string $key) => [
+                'key' => $key,
+                'regla' => $c['regla'],
+                'status' => ClosingStatus::byKey($c['clave']),
+                'default' => $c,
+            ]),
         ]);
     }
 
@@ -547,7 +559,7 @@ class ClosingScheduleSettingsController extends Controller
     public function toggleStatus(ClosingStatus $status): RedirectResponse
     {
         if ($status->es_sistema) {
-            return back()->with('error', 'Los estados del sistema (Pendiente, Completado y Vencido) no se pueden desactivar.');
+            return back()->with('error', 'Los estados del sistema (Pendiente, Completado) y las condiciones calculadas no se pueden desactivar.');
         }
 
         $status->update(['is_active' => ! $status->is_active]);
@@ -622,6 +634,17 @@ class ClosingScheduleSettingsController extends Controller
 
     private function validateStatus(Request $request, ?ClosingStatus $status = null): array
     {
+        // Condiciones calculadas (Vencido, Vence hoy...): el sistema decide cuándo aplican;
+        // desde Ajustes solo se cambia su color.
+        if ($status?->isComputed()) {
+            $data = $request->validate(
+                ['color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/']],
+                ['color.regex' => 'El color debe tener el formato #RRGGBB.']
+            );
+
+            return ['color' => mb_strtolower($data['color'])];
+        }
+
         $rules = [
             'nombre' => 'required|string|max:100',
             'color' => ['required', 'regex:/^#[0-9a-fA-F]{6}$/'],

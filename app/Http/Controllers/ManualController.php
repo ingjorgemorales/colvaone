@@ -2,46 +2,21 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Response;
-use Illuminate\View\View;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Illuminate\Http\RedirectResponse;
 
 class ManualController extends Controller
 {
-    private const DIRECTORY = 'app/private/manual';
+    public const FILE = 'manuales/Manual de Usuario ColvaOne.pdf';
 
-    private const PREFERRED_FILE = 'manual-usuario.pdf';
-
-    public function show(): BinaryFileResponse|View|Response
+    public static function publicUrl(): string
     {
-        $path = $this->resolveManualPath();
-
-        if ($path === null) {
-            return response()->view('manual.unavailable', [], 404);
-        }
-
-        return response()->file($path, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="manual-usuario.pdf"',
-        ]);
+        return asset(implode('/', array_map('rawurlencode', explode('/', self::FILE))));
     }
 
-    private function resolveManualPath(): ?string
+    public function show(): RedirectResponse
     {
-        $directory = storage_path(self::DIRECTORY);
+        abort_unless(is_file(public_path(self::FILE)), 404);
 
-        if (! is_dir($directory)) {
-            return null;
-        }
-
-        $preferred = $directory . DIRECTORY_SEPARATOR . self::PREFERRED_FILE;
-
-        if (is_file($preferred)) {
-            return $preferred;
-        }
-
-        $fallback = glob($directory . DIRECTORY_SEPARATOR . '*.pdf') ?: [];
-
-        return $fallback[0] ?? null;
+        return redirect()->away(self::publicUrl());
     }
 }
