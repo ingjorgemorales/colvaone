@@ -65,6 +65,17 @@ class ClosingField extends BaseModel
         return (bool) (self::system($key)?->is_active ?? true);
     }
 
+    /**
+     * Indica si un campo de sistema opcional (sección, observaciones) se muestra en la tabla
+     * del cronograma: debe estar activo y con "Mostrar en la tabla" marcado.
+     */
+    public static function showsInTable(string $key): bool
+    {
+        $field = self::system($key);
+
+        return $field ? ($field->is_active && $field->mostrar_en_tabla) : true;
+    }
+
     public static function isRequired(string $key): bool
     {
         $field = self::system($key);

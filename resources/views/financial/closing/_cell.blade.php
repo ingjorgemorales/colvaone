@@ -4,6 +4,8 @@
         ? $deadline->indicator($today, $days)
         : ['key' => 'sin_fecha', 'label' => 'Sin fecha programada', 'color' => $sinFechaColor = \App\Models\ClosingStatus::indicatorColor('sin_fecha'), 'background' => \App\Models\ClosingStatus::indicatorBackground('sin_fecha', $sinFechaColor), 'status' => null, 'status_key' => null];
     $needsReview = $deadline && ($deadline->requiere_revision || $deadline->es_propuesta);
+    // "Mostrar en la tabla" del campo Observaciones (Ajustes > Campos).
+    $showNotes = $showNotes ?? \App\Models\ClosingField::showsInTable('observaciones');
     $canEditDates = $canEditDates ?? auth()->user()->hasPermission('closing.edit');
     $canEditStatus = $canEditStatus ?? ($canEditDates || auth()->user()->hasPermission('closing.status'));
     $editable = $canEditStatus && ($deadline || $canEditDates) && $activity->is_active;
@@ -30,7 +32,7 @@
     $tooltip = collect([
         $monthName . ': ' . ($deadline?->fecha_vencimiento ? \App\Models\ClosingDeadline::spanishDate($deadline->fecha_vencimiento) : ($deadline?->no_aplica ? 'No aplica' : 'Sin fecha programada')),
         $indicator['label'] . ($indicator['status'] && $indicator['status'] !== $indicator['label'] ? ' · ' . $indicator['status'] : ''),
-        $deadline?->observaciones ? 'Obs.: ' . $deadline->observaciones : null,
+        $showNotes && $deadline?->observaciones ? 'Obs.: ' . $deadline->observaciones : null,
         $deadline?->requiere_revision ? 'Revisión: ' . $deadline->nota_revision : null,
         $deadline?->es_propuesta ? 'Fecha propuesta pendiente de validación (sin alertas).' : null,
     ])->filter()->implode("\n");
@@ -46,19 +48,21 @@
         <span class="cell-date">{{ $deadline->fecha_vencimiento->format('d/m/Y') }}</span>
         <span class="cell-meta">
             {{ mb_substr(\App\Models\ClosingDeadline::WEEKDAYS[$deadline->fecha_vencimiento->dayOfWeek], 0, 3) }}
-            @if(in_array($indicator['key'], ['vencido', 'hoy', 'proximo', 'completado'], true))
+            @if(in_array($indicator['key'], ['vencido', 'hoy', 'proximo'], true))
                 · <strong>{{ $indicator['label'] }}</strong>
-            @elseif($indicator['status'] && $indicator['key'] === 'abierto' && $indicator['status_key'] !== \App\Models\ClosingStatus::PENDING)
-                · <span style="color: {{ $indicator['color'] }}; font-weight: 700">{{ $indicator['label'] }}</span>
             @endif
         </span>
+        @if($indicator['status'])
+            @php $statusColor = $indicator['status_color']; @endphp
+            <span class="cell-status" style="color: {{ \App\Models\ClosingStatus::readableText($statusColor) }}; background: {{ \App\Models\ClosingStatus::tint($statusColor, 0.14) }}; border-color: {{ \App\Models\ClosingStatus::tint($statusColor, 0.45) }}">{{ $indicator['status'] }}</span>
+        @endif
     @else
         <span class="cell-empty">—</span>
     @endif
-    @if($needsReview || $deadline?->observaciones || $deadline?->es_calculada)
+    @if($needsReview || ($showNotes && $deadline?->observaciones) || $deadline?->es_calculada)
         <span class="cell-flags">
             @if($needsReview)<i data-lucide="alert-triangle" class="flag-review"></i>@endif
-            @if($deadline?->observaciones)<i data-lucide="message-square-text" class="flag-note"></i>@endif
+            @if($showNotes && $deadline?->observaciones)<i data-lucide="message-square-text" class="flag-note"></i>@endif
             @if($deadline?->es_calculada)<i data-lucide="sigma" class="flag-formula"></i>@endif
         </span>
     @endif

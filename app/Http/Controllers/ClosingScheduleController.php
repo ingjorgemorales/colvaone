@@ -79,6 +79,9 @@ class ClosingScheduleController extends Controller
             'statuses' => ClosingStatus::assignable(),
             'customFields' => ClosingField::activeCustom()->where('mostrar_en_tabla', true)->values(),
             'showSection' => $showSection,
+            // "Mostrar en la tabla" de Ajustes > Campos para Sección y Observaciones.
+            'sectionsInTable' => $showSection && ClosingField::showsInTable('seccion'),
+            'notesInTable' => ClosingField::showsInTable('observaciones'),
             'visibility' => ClosingActivity::visibilityFor($request->user()),
             'today' => today(),
         ]);
@@ -101,6 +104,7 @@ class ClosingScheduleController extends Controller
             'id_estados_cierre' => ['nullable', 'integer', Rule::in(ClosingStatus::assignable()->pluck('id_estados_cierre')->all())],
             'observaciones' => 'nullable|string|max:1000',
             'validar' => 'nullable|boolean',
+            'filtros' => 'nullable|array',
         ], [
             'fecha.date' => 'La fecha no es válida.',
             'id_estados_cierre.in' => 'El estado seleccionado no es válido.',
@@ -133,7 +137,7 @@ class ClosingScheduleController extends Controller
         if (! $date && ! $notApplicable && ! $notes) {
             $deadline?->delete();
 
-            return response()->json($this->cellPayload($activity->fresh(), $month, 'Vencimiento eliminado: la celda queda sin fecha programada.'));
+            return response()->json($this->cellPayload($activity->fresh(), $month, 'Vencimiento eliminado: la celda queda sin fecha programada.', $request));
         }
 
         $deadline ??= new ClosingDeadline(['id_actividades_cierre' => $activity->id_actividades_cierre, 'mes' => $month]);
@@ -169,7 +173,7 @@ class ClosingScheduleController extends Controller
             ? 'Guardado. ' . $deadline->nota_revision
             : 'Vencimiento de ' . $deadline->monthName() . ' actualizado.';
 
-        return response()->json($this->cellPayload($activity->fresh(), $month, $message));
+        return response()->json($this->cellPayload($activity->fresh(), $month, $message, $request));
     }
 
     // ---------------------------------------------------------------------
@@ -554,13 +558,18 @@ class ClosingScheduleController extends Controller
         return [$activities, $summary];
     }
 
-    private function cellPayload(ClosingActivity $activity, int $month, string $message): array
+    private function cellPayload(ClosingActivity $activity, int $month, string $message, Request $request): array
     {
         $activity->load(['deadlines', 'schedule']);
         $deadline = $activity->deadlinesByMonth()[$month] ?? null;
 
+        // Totales de las tarjetas de indicadores con los mismos filtros de la página.
+        $filters = $this->filters(Request::create('/', 'GET', array_filter((array) $request->input('filtros', []), 'is_string')));
+        $summary = $filters['inactivas'] ? null : $this->filteredActivities($activity->schedule, $filters, $request->user())[1];
+
         return [
             'message' => $message,
+            'summary' => $summary,
             'warning' => (bool) $deadline?->requiere_revision,
             'html' => view('financial.closing._cell', [
                 'activity' => $activity,
@@ -569,6 +578,7 @@ class ClosingScheduleController extends Controller
                 'today' => today(),
                 'days' => ClosingAlert::DAYS_BEFORE,
                 'canEditCell' => true,
+                'showNotes' => ClosingField::showsInTable('observaciones'),
             ])->render(),
         ];
     }

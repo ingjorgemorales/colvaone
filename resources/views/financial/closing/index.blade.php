@@ -83,6 +83,11 @@
         .cell-date { display: block; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; font-size: 12.5px; }
         .cell-meta { display: block; font-size: 11px; color: #64748b; margin-top: 1px; text-transform: capitalize; }
         .cell-meta strong { color: var(--ind); text-transform: none; }
+        /* Estado asignado (Pendiente, En proceso, Completado...) con su color de Ajustes > Estados. */
+        .cell-status {
+            display: inline-block; max-width: 100%; margin-top: 3px; padding: 1px 7px; border-radius: 999px; border: 1px solid;
+            font-size: 10.5px; font-weight: 700; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
         .cell-na { display: inline-block; font-weight: 700; color: #94a3b8; letter-spacing: .04em; }
         .cell-empty { color: #cbd5e1; }
         /* En flujo (debajo de la fecha) para que nunca se superpongan con ella en columnas angostas. */
@@ -173,7 +178,7 @@
                        class="closing-kpi {{ $kpiColors[$key] }} {{ $active ? 'active' : '' }}" style="border-left-color: var(--ind)"
                        title="{{ $filters['mes'] ? 'Vencimientos de ' . \App\Models\ClosingDeadline::MONTHS[$filters['mes']] : 'Vencimientos de todo el año' }}">
                         <div class="kpi-label">{{ $label }}</div>
-                        <div class="kpi-value">{{ $summary[$key] ?? 0 }}</div>
+                        <div class="kpi-value" data-kpi="{{ $key }}">{{ $summary[$key] ?? 0 }}</div>
                     </a>
                 @endforeach
             </div>
@@ -293,7 +298,7 @@
                                 @foreach($groups as $group)
                                     @php $section = $group['seccion']; $count = $group['actividades']->count(); @endphp
                                     {{-- Título de la sección (y de las actividades generales cuando hay secciones). --}}
-                                    @if($showSection && ($section !== null || $hasSections))
+                                    @if($sectionsInTable && ($section !== null || $hasSections))
                                         <tr class="section-row {{ $section === null ? 'is-general' : '' }}" id="{{ \App\Models\ClosingActivity::sectionAnchor($section) }}">
                                             <td colspan="15">
                                                 <div class="section-bar">
@@ -327,11 +332,11 @@
                                         </td>
                                         <td class="col-concept">
                                             <div class="concept-text">{{ $activity->concepto }}</div>
-                                            @if($activity->requiere_revision || ! $activity->is_active || $activity->observaciones || $customFields->isNotEmpty())
+                                            @if($activity->requiere_revision || ! $activity->is_active || ($notesInTable && $activity->observaciones) || $customFields->isNotEmpty())
                                                 <div style="margin-top: 4px">
                                                     @if(! $activity->is_active)<span class="chip">Inactiva</span>@endif
                                                     @if($activity->requiere_revision)<span class="chip warn" title="{{ $activity->nota_revision }}"><i data-lucide="alert-triangle" style="width: 11px; height: 11px"></i> Revisar</span>@endif
-                                                    @if($activity->observaciones)<span class="chip" title="{{ $activity->observaciones }}"><i data-lucide="message-square-text" style="width: 11px; height: 11px"></i> Obs.</span>@endif
+                                                    @if($notesInTable && $activity->observaciones)<span class="chip" title="{{ $activity->observaciones }}"><i data-lucide="message-square-text" style="width: 11px; height: 11px"></i> Obs.</span>@endif
                                                     @foreach($customFields as $field)
                                                         @if(filled($activity->customValue($field->clave)))
                                                             <span class="chip" title="{{ $field->etiqueta }}">{{ $field->etiqueta }}: {{ $activity->customValue($field->clave) }}</span>
@@ -364,6 +369,7 @@
                                                 'highlightMonth' => $filters['mes'],
                                                 'canEditDates' => $canEdit,
                                                 'canEditStatus' => $canStatus,
+                                                'showNotes' => $notesInTable,
                                             ])
                                         @endforeach
                                     </tr>
@@ -490,7 +496,7 @@
                         const response = await fetch(current.url, {
                             method: 'PATCH',
                             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
-                            body: JSON.stringify(body),
+                            body: JSON.stringify(Object.assign({ filtros: Object.fromEntries(new URLSearchParams(window.location.search)) }, body)),
                         });
                         const json = await response.json().catch(() => ({}));
                         if (!response.ok) {
@@ -504,6 +510,11 @@
                         currentCell.replaceWith(newCell);
                         currentCell = newCell;
                         if (window.lucide) lucide.createIcons();
+                        // Tarjetas de indicadores con los totales recalculados.
+                        Object.entries(json.summary || {}).forEach(([key, total]) => {
+                            const kpi = document.querySelector('[data-kpi="' + key + '"]');
+                            if (kpi) kpi.textContent = total;
+                        });
                         close();
                         toast(json.message, json.warning);
                     } catch (error) {

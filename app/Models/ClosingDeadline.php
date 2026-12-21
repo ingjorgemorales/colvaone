@@ -153,6 +153,7 @@ class ClosingDeadline extends BaseModel
             'background' => ClosingStatus::indicatorBackground($key, $color),
             'status' => $status?->nombre,
             'status_key' => $status?->clave,
+            'status_color' => $status ? ClosingStatus::indicatorColor($status->isClosed() ? 'completado' : 'abierto', $status) : null,
         ];
 
         if ($this->no_aplica) {

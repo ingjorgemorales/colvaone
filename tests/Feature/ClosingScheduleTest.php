@@ -1581,6 +1581,73 @@ class ClosingScheduleTest extends TestCase
         $this->assertSame($scheduled, ClosingAlert::query()->scheduled()->count());
     }
 
+    public function test_show_in_table_controls_section_and_notes_columns(): void
+    {
+        $user = $this->userWith();
+        $activity = $this->makeActivity([3 => '2027-03-26']);
+        $activity->update(['seccion' => 'ANEXOS PARA IMPUESTOS', 'observaciones' => 'Nota de la actividad']);
+        $activity->deadlinesByMonth()[3]->update(['observaciones' => 'Nota del mes']);
+        $url = route('financial.closing.index', ['anio' => 2027]);
+        $setField = fn (string $key, bool $show) => $this->actingAs($user)
+            ->put(route('financial.closing.settings.fields.update', ClosingField::system($key)), ['mostrar_en_tabla' => $show ? 1 : null])
+            ->assertSessionHasNoErrors();
+
+        $setField('seccion', true);
+        $setField('observaciones', true);
+        $this->actingAs($user)->get($url)->assertOk()
+            ->assertSee('class="section-row', false)
+            ->assertSee('title="Nota de la actividad"', false)
+            ->assertSee('class="flag-note"', false)
+            ->assertSee('Obs.: Nota del mes');
+
+        $setField('seccion', false);
+        $setField('observaciones', false);
+        $this->actingAs($user)->get($url)->assertOk()
+            ->assertSee('Provisiones de ingresos')
+            ->assertDontSee('class="section-row', false)
+            ->assertDontSee('title="Nota de la actividad"', false)
+            ->assertDontSee('class="flag-note"', false)
+            ->assertDontSee('Obs.: Nota del mes');
+
+        // Los datos se conservan: el editor de la celda sigue recibiendo la observación.
+        $this->assertSame('Nota del mes', $activity->deadlinesByMonth()[3]->fresh()->observaciones);
+        $this->actingAs($user)->get($url)->assertSee('Nota del mes');
+    }
+
+    public function test_changing_status_updates_cell_color_and_indicator_totals(): void
+    {
+        $user = $this->userWith();
+        // Fecha vencida: antes solo "Completado" cambiaba su aspecto.
+        $activity = $this->makeActivity([11 => '2026-11-27', 12 => '2027-01-20']);
+        $inProgress = ClosingStatus::byKey(ClosingStatus::IN_PROGRESS);
+        $pending = ClosingStatus::byKey(ClosingStatus::PENDING);
+        $filtros = ['anio' => '2027'];
+
+        $json = $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 11]), ['fecha' => '2026-11-27', 'id_estados_cierre' => $inProgress->id_estados_cierre, 'filtros' => $filtros])
+            ->assertOk()->json();
+        $this->assertStringContainsString('Vencido', $json['html']);
+        $this->assertMatchesRegularExpression('/class="cell-status" style="color: ' . $inProgress->color . ';[^"]*">En proceso</', $json['html']);
+        $this->assertSame(1, $json['summary']['vencido']);
+
+        $json = $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 11]), ['fecha' => '2026-11-27', 'id_estados_cierre' => $pending->id_estados_cierre, 'filtros' => $filtros])
+            ->assertOk()->json();
+        $this->assertMatchesRegularExpression('/class="cell-status" style="color: ' . $pending->color . ';[^"]*">Pendiente</', $json['html']);
+
+        // Completar actualiza la celda y los totales de las tarjetas.
+        $json = $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 11]), ['fecha' => '2026-11-27', 'id_estados_cierre' => ClosingStatus::completedId(), 'filtros' => $filtros])
+            ->assertOk()->json();
+        $this->assertStringContainsString('ind-completado', $json['html']);
+        $this->assertSame(0, $json['summary']['vencido']);
+        $this->assertSame(1, $json['summary']['completado']);
+        $this->assertSame(1, $json['summary']['abierto']);
+
+        // Un estado abierto sin condición (fecha futura) también muestra su color.
+        $json = $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 12]), ['fecha' => '2027-01-20', 'id_estados_cierre' => $inProgress->id_estados_cierre])
+            ->assertOk()->json();
+        $this->assertMatchesRegularExpression('/class="cell-month ind-abierto[^"]*"[^>]*style="--ind: ' . $inProgress->color . ';/', $json['html']);
+        $this->assertStringContainsString('>En proceso</span>', $json['html']);
+    }
+
     public function test_missing_conditions_are_created_when_opening_states_settings(): void
     {
         $user = $this->userWith();
