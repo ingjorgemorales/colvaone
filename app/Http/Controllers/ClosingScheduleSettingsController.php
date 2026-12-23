@@ -123,6 +123,10 @@ class ClosingScheduleSettingsController extends Controller
                     'updated_by' => $userId,
                 ]);
                 $copy->responsibles()->sync($activity->responsibles->pluck('id_responsables_cierre')->all());
+                // También se conservan los usuarios en copia (CC).
+                if (ClosingActivity::ccEnabled()) {
+                    $copy->ccUsers()->sync($activity->ccUsers()->pluck('users.id')->all());
+                }
                 $copied++;
 
                 if (! $propose) {
@@ -132,10 +136,12 @@ class ClosingScheduleSettingsController extends Controller
                 // Las fechas se proponen desplazadas al nuevo año y quedan pendientes de validación (sin alertas).
                 foreach ($activity->deadlines as $deadline) {
                     $date = $deadline->fecha_vencimiento?->copy()->addYears($offset);
+                    $date2 = $deadline->fecha_vencimiento_2?->copy()->addYears($offset);
 
                     $copy->deadlines()->create([
                         'mes' => $deadline->mes,
                         'fecha_vencimiento' => $deadline->no_aplica ? null : $date?->toDateString(),
+                        ...(ClosingDeadline::secondDateEnabled() ? ['fecha_vencimiento_2' => $deadline->no_aplica ? null : $date2?->toDateString()] : []),
                         'no_aplica' => $deadline->no_aplica,
                         'observaciones' => $deadline->observaciones,
                         'es_propuesta' => ! $deadline->no_aplica && $date !== null,

@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Mail\ClosingActivityCreatedMail;
 use App\Mail\ClosingDeadlineAlertMail;
+use App\Mail\ClosingStatusChangedMail;
 use App\Models\ClosingActivity;
 use App\Models\ClosingAlert;
 use App\Models\ClosingArea;
@@ -198,7 +200,7 @@ class ClosingScheduleTest extends TestCase
 
         $this->actingAs($user)->get(route('financial.closing.index', ['anio' => 2027]))
             ->assertOk()
-            ->assertSee('Estás viendo únicamente las actividades en las que estás asignado como responsable.')
+            ->assertSee('Estás viendo únicamente las actividades en las que estás asignado como responsable o en copia.')
             ->assertSee('Conciliación propia')
             ->assertDontSee('Provisión ajena')
             ->assertSee(route('financial.closing.edit', $own))
@@ -907,8 +909,9 @@ class ClosingScheduleTest extends TestCase
         $activity = $this->makeActivity([3 => '2027-03-26']);
         $deadline = $activity->deadlinesByMonth()[3];
 
-        $this->assertSame(2, $deadline->alerts()->scheduled()->count());
+        $this->assertSame(3, $deadline->alerts()->scheduled()->count());
         $this->assertSame('2027-03-21', $deadline->alerts()->where('tipo', 'previa')->first()->fecha_programada->toDateString());
+        $this->assertSame('2027-03-25', $deadline->alerts()->where('tipo', 'previa_1')->first()->fecha_programada->toDateString());
 
         $this->actingAs($user)
             ->patchJson(route('financial.closing.cell', [$activity, 3]), ['fecha' => '2027-04-02', 'observaciones' => 'Antes de las 12 m.'])
@@ -919,8 +922,9 @@ class ClosingScheduleTest extends TestCase
         $deadline->refresh();
         $this->assertSame('2027-04-02', $deadline->fecha_vencimiento->toDateString());
         $this->assertSame('Antes de las 12 m.', $deadline->observaciones);
-        $this->assertSame(2, $deadline->alerts()->count());
+        $this->assertSame(3, $deadline->alerts()->count());
         $this->assertSame('2027-03-28', $deadline->alerts()->where('tipo', 'previa')->first()->fecha_programada->toDateString());
+        $this->assertSame('2027-04-01', $deadline->alerts()->where('tipo', 'previa_1')->first()->fecha_programada->toDateString());
         $this->assertSame('2027-04-02', $deadline->alerts()->where('tipo', 'vencimiento')->first()->fecha_programada->toDateString());
 
         // Una fecha de otro año se guarda sin modificarla, marcada para revisión.
@@ -1004,17 +1008,32 @@ class ClosingScheduleTest extends TestCase
             && $mail->type === ClosingAlert::TYPE_BEFORE
             && $mail->daysLeft === 5);
 
-        // Ejecutarlo otra vez el mismo día (o al día siguiente) no reenvía.
+        // Ejecutarlo otra vez el mismo día no reenvía; faltando 4, 3 y 2 días no se envía nada.
         $this->assertSame(0, $service->run()['sent']);
-        $this->travelTo('2027-03-22 07:00:00');
-        $this->assertSame(0, $service->run()['sent']);
+        foreach (['2027-03-22', '2027-03-23', '2027-03-24'] as $day) {
+            $this->travelTo("{$day} 07:00:00");
+            $this->assertSame(0, $service->run()['sent'], $day);
+        }
 
+        // Falta 1 día.
+        $this->travelTo('2027-03-25 07:00:00');
+        $this->assertSame(1, $service->run()['sent']);
+        $this->assertSame(0, $service->run()['sent']);
+        Mail::assertSent(ClosingDeadlineAlertMail::class, fn ($mail) => $mail->type === ClosingAlert::TYPE_DAY_BEFORE && $mail->daysLeft === 1
+            && $mail->hasTo('dugar@colvanet.com') && $mail->hasTo('john@colvanet.com'));
+
+        // Vence hoy.
         $this->travelTo('2027-03-26 07:00:00');
         $this->assertSame(1, $service->run()['sent']);
+        $this->assertSame(0, $service->run()['sent']);
         Mail::assertSent(ClosingDeadlineAlertMail::class, fn ($mail) => $mail->type === ClosingAlert::TYPE_DUE);
-        Mail::assertSent(ClosingDeadlineAlertMail::class, 2);
 
-        $this->assertSame(2, ClosingAlert::query()->where('estado', ClosingAlert::STATUS_SENT)->count());
+        // Después del vencimiento no se envía nada más.
+        $this->travelTo('2027-03-27 07:00:00');
+        $this->assertSame(0, $service->run()['sent']);
+        Mail::assertSent(ClosingDeadlineAlertMail::class, 3);
+
+        $this->assertSame(3, ClosingAlert::query()->where('estado', ClosingAlert::STATUS_SENT)->count());
         $alert = ClosingAlert::query()->where('tipo', 'vencimiento')->first();
         $this->assertCount(2, $alert->destinatarios);
         $this->assertNotNull($alert->enviado_at);
@@ -1043,16 +1062,45 @@ class ClosingScheduleTest extends TestCase
         $this->assertSame(1, $deadline->alerts()->where('tipo', 'previa')->where('estado', ClosingAlert::STATUS_SENT)->whereDate('fecha_vencimiento', '2027-03-26')->count());
     }
 
-    public function test_date_registered_late_sends_reminder_in_next_run(): void
+    public function test_date_registered_late_does_not_send_reminders_on_other_days(): void
     {
         Mail::fake();
+        // Registrada faltando 2 días: el aviso de 5 días ya no aplica y no se envía tarde.
         $this->travelTo('2027-03-24 06:00:00');
-        $this->makeActivity([3 => '2027-03-26']);
+        $deadline = $this->makeActivity([3 => '2027-03-26'])->deadlinesByMonth()[3];
+        $this->assertEqualsCanonicalizing([ClosingAlert::TYPE_DAY_BEFORE, ClosingAlert::TYPE_DUE], $deadline->alerts()->pluck('tipo')->all());
 
+        $this->assertSame(0, app(ClosingAlertService::class)->run()['sent']);
+        Mail::assertNothingSent();
+
+        $this->travelTo('2027-03-25 07:00:00');
+        $this->assertSame(1, app(ClosingAlertService::class)->run()['sent']);
+        Mail::assertSent(ClosingDeadlineAlertMail::class, fn ($mail) => $mail->daysLeft === 1);
+        Mail::assertSent(ClosingDeadlineAlertMail::class, 1);
+    }
+
+    public function test_missed_alert_is_not_sent_late_and_older_dates_get_the_one_day_alert(): void
+    {
+        Mail::fake();
+        $deadline = $this->makeActivity([3 => '2027-03-26'])->deadlinesByMonth()[3];
+
+        // Fecha registrada antes de existir "Falta 1 día": solo tenía previa (con la regla anterior, para hoy) y vencimiento.
+        $deadline->alerts()->where('tipo', ClosingAlert::TYPE_DAY_BEFORE)->delete();
+        $deadline->alerts()->where('tipo', ClosingAlert::TYPE_BEFORE)->update(['fecha_programada' => '2027-03-23']);
+
+        // El proceso no corrió el 21: el 23 la alerta de 5 días queda omitida, no se envía.
+        $this->travelTo('2027-03-23 07:00:00');
         $stats = app(ClosingAlertService::class)->run();
+        $this->assertSame([0, 1], [$stats['sent'], $stats['skipped']]);
+        $before = $deadline->alerts()->where('tipo', ClosingAlert::TYPE_BEFORE)->first();
+        $this->assertSame(ClosingAlert::STATUS_SKIPPED, $before->estado);
+        $this->assertStringContainsString('21/03/2027', $before->mensaje_error);
 
-        $this->assertSame(1, $stats['sent']);
-        Mail::assertSent(ClosingDeadlineAlertMail::class, fn ($mail) => $mail->daysLeft === 2);
+        // El envío diario completó la alerta de 1 día y la envía en su día.
+        $this->assertSame(1, $deadline->alerts()->where('tipo', ClosingAlert::TYPE_DAY_BEFORE)->scheduled()->count());
+        $this->travelTo('2027-03-25 07:00:00');
+        $this->assertSame(1, app(ClosingAlertService::class)->run()['sent']);
+        Mail::assertSent(ClosingDeadlineAlertMail::class, 1);
     }
 
     public function test_mail_errors_are_recorded_and_retried(): void
@@ -1081,10 +1129,23 @@ class ClosingScheduleTest extends TestCase
         $this->assertSame('SMTP no disponible', $alert->mensaje_error);
         $this->assertSame(1, $alert->intentos);
 
+        // Reintento el mismo día (p. ej. "Ejecutar ahora"): se envía.
         Mail::fake();
-        $this->travelTo('2027-03-22 07:00:00');
+        $this->travelTo('2027-03-21 10:00:00');
         $this->assertSame(1, app(ClosingAlertService::class)->run()['sent']);
         $this->assertSame(ClosingAlert::STATUS_SENT, $alert->fresh()->estado);
+
+        // Si falla el día de "Falta 1 día" y no se reintenta ese día, al siguiente no se envía tarde.
+        ClosingAlert::query()->where('tipo', ClosingAlert::TYPE_DAY_BEFORE)
+            ->update(['estado' => ClosingAlert::STATUS_ERROR, 'mensaje_error' => 'SMTP no disponible', 'intentos' => 1]);
+        Mail::fake();
+        $this->travelTo('2027-03-26 07:00:00');
+        $this->assertSame(1, app(ClosingAlertService::class)->run()['sent']);
+        Mail::assertSent(ClosingDeadlineAlertMail::class, fn ($mail) => $mail->type === ClosingAlert::TYPE_DUE);
+        Mail::assertSent(ClosingDeadlineAlertMail::class, 1);
+        $dayBefore = ClosingAlert::query()->where('tipo', ClosingAlert::TYPE_DAY_BEFORE)->first();
+        $this->assertSame(ClosingAlert::STATUS_SKIPPED, $dayBefore->estado);
+        $this->assertStringContainsString('SMTP no disponible', $dayBefore->mensaje_error);
     }
 
     public function test_responsibles_without_email_are_recorded(): void
@@ -1216,17 +1277,18 @@ class ClosingScheduleTest extends TestCase
         $this->actingAs($user)->put('/financiera/cronograma-cierre/ajustes/alertas', ['dias_anticipacion' => 3])
             ->assertNotFound();
 
-        // Sin configurar nada: recordatorio 5 días antes y alerta el mismo día.
+        // Sin configurar nada: faltan 5 días, falta 1 día y vence hoy.
         $alerts = $deadline->alerts()->scheduled()->get()->keyBy('tipo');
         $this->assertSame(5, ClosingAlert::DAYS_BEFORE);
         $this->assertSame('2027-03-21', $alerts[ClosingAlert::TYPE_BEFORE]->fecha_programada->toDateString());
+        $this->assertSame('2027-03-25', $alerts[ClosingAlert::TYPE_DAY_BEFORE]->fecha_programada->toDateString());
         $this->assertSame('2027-03-26', $alerts[ClosingAlert::TYPE_DUE]->fecha_programada->toDateString());
 
         // El historial informa la regla fija.
         $this->actingAs($user)->get(route('financial.closing.alerts'))
             ->assertOk()
             ->assertSee('7:00 a. m. (hora Colombia)')
-            ->assertSee('un recordatorio 5 días calendario antes del vencimiento')
+            ->assertSeeInOrder(['faltan 5 días', 'falta 1 día', 'vence hoy'], false)
             ->assertDontSee('desactivadas');
     }
 
@@ -1581,6 +1643,150 @@ class ClosingScheduleTest extends TestCase
         $this->assertSame($scheduled, ClosingAlert::query()->scheduled()->count());
     }
 
+    public function test_cc_users_are_saved_and_can_view_but_not_modify_the_activity(): void
+    {
+        $manager = $this->userWith(['closing.view_all', 'closing.create', 'closing.edit', 'closing.status', 'closing.toggle']);
+        $area = ClosingArea::findOrCreateByName('Operaciones');
+        $responsible = User::factory()->create(['name' => 'Ana', 'last_name' => 'Responsable', 'email' => 'ana@colvanet.com']);
+        // En copia sin ningún permiso del cronograma, y otro con permisos de edición pero sin ser responsable.
+        $ccPlain = $this->userWith([], ['name' => 'Carlos', 'last_name' => 'Copia', 'email' => 'carlos@colvanet.com']);
+        $ccEditor = $this->userWith(['closing.view_own', 'closing.edit', 'closing.status', 'closing.toggle'], ['email' => 'editor@colvanet.com']);
+        $outsider = $this->userWith([]);
+
+        $this->actingAs($manager)->post(route('financial.closing.store'), [
+            'anio' => 2027,
+            'conceptos' => [[
+                'id_areas_cierre' => $area->id_areas_cierre,
+                'concepto' => 'Conciliación bancaria',
+                'usuarios' => [$responsible->id],
+                'copias' => [$ccPlain->id, $ccEditor->id],
+                'meses' => [3 => ['fecha' => '2027-03-26']],
+            ]],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $activity = ClosingActivity::query()->where('concepto', 'Conciliación bancaria')->firstOrFail();
+        $this->assertEqualsCanonicalizing([$ccPlain->id, $ccEditor->id], $activity->ccUsers->pluck('id')->all());
+
+        // El formulario de edición muestra la selección.
+        $form = $this->actingAs($manager)->get(route('financial.closing.edit', $activity))->assertOk()
+            ->assertSee('Enviar copia a (CC)')->getContent();
+        $this->assertMatchesRegularExpression('/name="copias\[\]" value="' . $ccPlain->id . '"\s+checked/', $form);
+
+        // En copia sin permisos: ve el módulo y la actividad, solo para consulta.
+        $this->actingAs($ccPlain)->get(route('financial.closing.index', ['anio' => 2027]))->assertOk()
+            ->assertSee('Cronograma Cierre')
+            ->assertSee('Conciliación bancaria')
+            ->assertSee('En copia')
+            ->assertDontSee(route('financial.closing.edit', $activity))
+            ->assertDontSee('data-editable="1"', false);
+
+        // En copia con permisos de edición (rol), pero no responsable: tampoco puede modificarla.
+        $this->actingAs($ccEditor)->get(route('financial.closing.index', ['anio' => 2027]))->assertOk()
+            ->assertSee('Conciliación bancaria')
+            ->assertDontSee(route('financial.closing.edit', $activity));
+        $this->actingAs($ccEditor)->get(route('financial.closing.edit', $activity))->assertForbidden();
+        $this->actingAs($ccEditor)->put(route('financial.closing.update', $activity), ['concepto' => 'X'])->assertForbidden();
+        $this->actingAs($ccEditor)->post(route('financial.closing.toggle', $activity))->assertForbidden();
+        $this->actingAs($ccEditor)->patchJson(route('financial.closing.cell', [$activity, 3]), ['fecha' => '2027-03-30'])->assertForbidden();
+        $this->assertTrue($activity->fresh()->is_active);
+
+        // Sin permisos ni copia: sin acceso.
+        $this->actingAs($outsider)->get(route('financial.closing.index'))->assertForbidden();
+
+        // Quitar la copia al editar.
+        $this->actingAs($manager)->put(route('financial.closing.update', $activity), [
+            'id_areas_cierre' => $area->id_areas_cierre,
+            'concepto' => 'Conciliación bancaria',
+            'usuarios' => [$responsible->id],
+            'copias' => [$ccEditor->id],
+            'meses' => [3 => ['fecha' => '2027-03-26']],
+        ])->assertSessionHasNoErrors();
+        $this->assertSame([$ccEditor->id], $activity->fresh()->ccUsers->pluck('id')->all());
+        $this->actingAs($ccPlain)->get(route('financial.closing.index'))->assertForbidden();
+    }
+
+    public function test_deadline_alerts_go_to_responsibles_and_cc_without_duplicates(): void
+    {
+        Mail::fake();
+        $activity = $this->makeActivity([3 => '2027-03-26'], ['dugar@colvanet.com']);
+        $cc = User::factory()->create(['name' => 'Laura', 'last_name' => 'Copia', 'email' => 'laura@colvanet.com']);
+        // El responsable también está en copia: no debe recibir dos veces.
+        $sameAsResponsible = User::factory()->create(['email' => 'dugar@colvanet.com']);
+        $activity->ccUsers()->sync([$cc->id, $sameAsResponsible->id]);
+
+        foreach (['2027-03-21' => ClosingAlert::TYPE_BEFORE, '2027-03-25' => ClosingAlert::TYPE_DAY_BEFORE, '2027-03-26' => ClosingAlert::TYPE_DUE] as $day => $type) {
+            $this->travelTo("{$day} 07:00:00");
+            $this->assertSame(1, app(ClosingAlertService::class)->run()['sent'], $day);
+            Mail::assertSent(ClosingDeadlineAlertMail::class, fn ($mail) => $mail->type === $type
+                && $mail->hasTo('dugar@colvanet.com') && $mail->hasCc('laura@colvanet.com')
+                && count($mail->to) === 1 && count($mail->cc) === 1);
+        }
+        Mail::assertSent(ClosingDeadlineAlertMail::class, 3);
+
+        $sent = ClosingAlert::query()->where('tipo', ClosingAlert::TYPE_DUE)->first();
+        $this->assertEqualsCanonicalizing(
+            [['dugar@colvanet.com', 'para'], ['laura@colvanet.com', 'copia']],
+            collect($sent->destinatarios)->map(fn ($r) => [$r['email'], $r['tipo']])->all()
+        );
+    }
+
+    public function test_status_change_notifies_responsibles_and_cc_once_and_only_on_real_changes(): void
+    {
+        Mail::fake();
+        $user = $this->userWith(attributes: ['name' => 'Juan', 'last_name' => 'Pérez']);
+        $activity = $this->makeActivity([3 => '2027-03-26'], ['dugar@colvanet.com']);
+        $activity->update(['concepto' => 'Conciliación bancaria']);
+        $cc = User::factory()->create(['email' => 'laura@colvanet.com']);
+        $activity->ccUsers()->sync([$cc->id, User::factory()->create(['email' => 'dugar@colvanet.com'])->id]);
+        $inProgress = ClosingStatus::byKey(ClosingStatus::IN_PROGRESS);
+        $cell = fn (array $body) => $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 3]), $body + ['fecha' => '2027-03-26'])->assertOk();
+
+        // Pendiente → En proceso desde la celda.
+        $this->travelTo('2026-12-22 15:30:00');
+        $cell(['id_estados_cierre' => $inProgress->id_estados_cierre]);
+        Mail::assertSent(ClosingStatusChangedMail::class, 1);
+        Mail::assertSent(ClosingStatusChangedMail::class, function (ClosingStatusChangedMail $mail) {
+            $html = $mail->render();
+
+            return $mail->hasTo('dugar@colvanet.com') && count($mail->to) === 1
+                && $mail->hasCc('laura@colvanet.com') && count($mail->cc) === 1
+                && $mail->envelope()->subject === 'Actualización de estado - Cronograma de Cierre'
+                && $mail->previousStatus === 'Pendiente' && $mail->newStatus === 'En proceso'
+                && str_contains($html, 'Conciliación bancaria')
+                && str_contains($html, 'marzo de 2027')
+                && str_contains($html, 'Juan Pérez')
+                && str_contains($html, '22/12/2026 15:30');
+        });
+
+        // Guardar sin cambiar el estado (mismo estado, otra fecha u observación) no envía nada.
+        $cell(['id_estados_cierre' => $inProgress->id_estados_cierre]);
+        $cell(['id_estados_cierre' => $inProgress->id_estados_cierre, 'observaciones' => 'Nota']);
+        Mail::assertSent(ClosingStatusChangedMail::class, 1);
+
+        // Desde el formulario de edición: En proceso → Completado.
+        $base = [
+            'id_areas_cierre' => $activity->id_areas_cierre,
+            'concepto' => 'Conciliación bancaria',
+            'responsables' => $activity->responsibles->pluck('id_responsables_cierre')->all(),
+        ];
+        $this->actingAs($user)->put(route('financial.closing.update', $activity), $base + [
+            'meses' => [3 => ['fecha' => '2027-03-26', 'observaciones' => 'Nota', 'id_estados_cierre' => ClosingStatus::completedId()]],
+        ])->assertSessionHasNoErrors();
+        Mail::assertSent(ClosingStatusChangedMail::class, 2);
+        Mail::assertSent(ClosingStatusChangedMail::class, fn ($mail) => $mail->previousStatus === 'En proceso' && $mail->newStatus === 'Completado');
+
+        // Guardar el formulario otra vez sin cambios de estado: nada.
+        $this->actingAs($user)->put(route('financial.closing.update', $activity), $base + [
+            'meses' => [3 => ['fecha' => '2027-03-26', 'observaciones' => 'Nota', 'id_estados_cierre' => ClosingStatus::completedId()]],
+        ])->assertSessionHasNoErrors();
+        Mail::assertSent(ClosingStatusChangedMail::class, 2);
+
+        // Un mes nuevo (sin estado anterior) no es un cambio de estado.
+        $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 4]), ['fecha' => '2027-04-24', 'id_estados_cierre' => $inProgress->id_estados_cierre])->assertOk();
+        Mail::assertSent(ClosingStatusChangedMail::class, 2);
+        Mail::assertNotSent(ClosingDeadlineAlertMail::class);
+    }
+
     public function test_show_in_table_controls_section_and_notes_columns(): void
     {
         $user = $this->userWith();
@@ -1692,7 +1898,7 @@ class ClosingScheduleTest extends TestCase
 
         // Abierto sigue con sus alertas; cerrado las cancela.
         $byMonth = $activity->fresh()->deadlinesByMonth();
-        $this->assertSame(2, $byMonth[3]->alerts()->scheduled()->count());
+        $this->assertSame(3, $byMonth[3]->alerts()->scheduled()->count());
         $this->assertSame(0, $byMonth[4]->alerts()->scheduled()->count());
 
         $html = $this->actingAs($user)->get(route('financial.closing.index', ['anio' => 2027]))->assertOk()
@@ -1749,6 +1955,8 @@ class ClosingScheduleTest extends TestCase
         Mail::fake();
         $user = $this->userWith();
         $source = $this->makeActivity([1 => '2027-01-23', 2 => 'N/A']);
+        $ccUser = User::factory()->create();
+        $source->ccUsers()->sync([$ccUser->id]);
 
         $this->actingAs($user)->post(route('financial.closing.settings.years.store'), [
             'anio' => 2028,
@@ -1759,6 +1967,7 @@ class ClosingScheduleTest extends TestCase
         $copy = ClosingSchedule::query()->where('anio', 2028)->firstOrFail()->activities()->with(['responsibles', 'deadlines'])->firstOrFail();
         $this->assertSame('Provisiones de ingresos', $copy->concepto);
         $this->assertCount(1, $copy->responsibles);
+        $this->assertSame([$ccUser->id], $copy->ccUsers()->pluck('users.id')->all());
         $january = $copy->deadlinesByMonth()[1];
         $this->assertSame('2028-01-23', $january->fecha_vencimiento->toDateString());
         $this->assertTrue($january->es_propuesta);
@@ -1766,12 +1975,316 @@ class ClosingScheduleTest extends TestCase
 
         $this->actingAs($user)->post(route('financial.closing.settings.years.validate', $copy->schedule))->assertRedirect();
         $this->assertFalse($january->fresh()->es_propuesta);
-        $this->assertSame(2, $january->alerts()->count());
+        $this->assertSame(3, $january->alerts()->count());
 
         // Copia sin fechas.
         $this->actingAs($user)->post(route('financial.closing.settings.years.store'), ['anio' => 2029, 'copiar_de' => $source->id_cronogramas_cierre, 'fechas' => 'ninguna']);
         $this->assertSame(0, ClosingSchedule::query()->where('anio', 2029)->firstOrFail()->deadlines()->count());
 
         $this->actingAs($user)->post(route('financial.closing.settings.years.store'), ['anio' => 2029])->assertSessionHasErrors('anio');
+    }
+
+    // ------------------------------------------------------------------ Segunda fecha de vencimiento
+
+    public function test_a_month_can_have_an_optional_second_date_saved_and_shown_when_editing(): void
+    {
+        $user = $this->userWith();
+        $area = ClosingArea::findOrCreateByName('Recepcion');
+        $andres = User::factory()->create(['name' => 'Andres', 'last_name' => 'Prueba', 'email' => 'andres@colvanet.com', 'is_active' => true]);
+
+        $this->actingAs($user)->get(route('financial.closing.create'))
+            ->assertOk()
+            ->assertSee('Agregar otra fecha')
+            ->assertSee('[meses][9][fecha_2]', false);
+
+        $this->actingAs($user)->post(route('financial.closing.store'), [
+            'anio' => 2027,
+            'seccion' => '',
+            'conceptos' => [[
+                'id_areas_cierre' => $area->id_areas_cierre,
+                'concepto' => 'Cierre radicacion en recepcion',
+                'usuarios' => [$andres->id],
+                'meses' => [
+                    8 => ['fecha' => '2027-08-17'],
+                    9 => ['fecha' => '2027-09-17', 'fecha_2' => '2027-09-18'],
+                    10 => ['fecha' => '2027-10-16', 'fecha_2' => '2027-10-16'], // iguales: una sola fecha
+                    11 => ['fecha_2' => '2027-11-18'],                          // solo la segunda: pasa a principal
+                    12 => ['no_aplica' => 1, 'fecha_2' => '2027-12-18'],         // N/A: sin fechas
+                ],
+            ]],
+        ])->assertRedirect();
+
+        $this->assertSame(1, ClosingActivity::query()->count());
+        $activity = ClosingActivity::query()->firstOrFail();
+        $byMonth = $activity->deadlinesByMonth();
+        $this->assertCount(5, $byMonth);
+        $this->assertNull($byMonth[8]->fecha_vencimiento_2);
+        $this->assertSame('2027-09-17', $byMonth[9]->fecha_vencimiento->toDateString());
+        $this->assertSame('2027-09-18', $byMonth[9]->fecha_vencimiento_2->toDateString());
+        $this->assertFalse($byMonth[9]->requiere_revision);
+        $this->assertNull($byMonth[10]->fecha_vencimiento_2);
+        $this->assertSame('2027-11-18', $byMonth[11]->fecha_vencimiento->toDateString());
+        $this->assertNull($byMonth[11]->fecha_vencimiento_2);
+        $this->assertTrue($byMonth[12]->no_aplica);
+        $this->assertNull($byMonth[12]->fecha_vencimiento_2);
+
+        // Al editar aparece la segunda fecha y el cronograma muestra ambas.
+        $this->actingAs($user)->get(route('financial.closing.edit', $activity))
+            ->assertOk()
+            ->assertSee('value="2027-09-18"', false);
+        $this->actingAs($user)->get(route('financial.closing.index', ['anio' => 2027]))
+            ->assertOk()
+            ->assertSee('17/09/2027')
+            ->assertSee('18/09/2027')
+            ->assertSee('cell-date-2', false);
+
+        // Quitar la segunda fecha no afecta la principal.
+        $this->actingAs($user)->put(route('financial.closing.update', $activity), [
+            'id_areas_cierre' => $area->id_areas_cierre,
+            'concepto' => 'Cierre radicacion en recepcion',
+            'usuarios' => [$andres->id],
+            'meses' => [8 => ['fecha' => '2027-08-17'], 9 => ['fecha' => '2027-09-17'], 10 => ['fecha' => '2027-10-16'], 11 => ['fecha' => '2027-11-18', 'fecha_2' => '2027-11-19'], 12 => ['no_aplica' => 1]],
+        ])->assertRedirect();
+
+        $byMonth = $activity->fresh()->deadlinesByMonth();
+        $this->assertSame('2027-09-17', $byMonth[9]->fecha_vencimiento->toDateString());
+        $this->assertNull($byMonth[9]->fecha_vencimiento_2);
+        $this->assertSame('2027-11-19', $byMonth[11]->fecha_vencimiento_2->toDateString());
+        $this->assertSame(1, ClosingActivity::query()->count());
+
+        $this->actingAs($user)->put(route('financial.closing.update', $activity), [
+            'id_areas_cierre' => $area->id_areas_cierre,
+            'concepto' => 'Cierre radicacion en recepcion',
+            'usuarios' => [$andres->id],
+            'meses' => [9 => ['fecha' => '2027-09-17', 'fecha_2' => 'no-es-fecha']],
+        ])->assertSessionHasErrors('meses.9.fecha_2');
+    }
+
+    public function test_cell_edit_saves_keeps_and_removes_the_second_date(): void
+    {
+        $user = $this->userWith();
+        $activity = $this->makeActivity([9 => '2027-09-17']);
+        $deadline = $activity->deadlinesByMonth()[9];
+
+        $this->actingAs($user)
+            ->patchJson(route('financial.closing.cell', [$activity, 9]), ['fecha' => '2027-09-17', 'fecha_2' => '2027-09-18'])
+            ->assertOk()
+            ->assertJsonPath('warning', false)
+            ->assertJsonPath('html', fn ($html) => str_contains($html, '18/09/2027') && str_contains($html, 'cell-date-2'));
+        $this->assertSame('2027-09-18', $deadline->fresh()->fecha_vencimiento_2->toDateString());
+        $this->assertSame(6, $deadline->alerts()->scheduled()->count());
+
+        // Sin el campo (p. ej. solo cambia el estado) la segunda fecha se conserva.
+        $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 9]), ['fecha' => '2027-09-17', 'observaciones' => 'Nota'])->assertOk();
+        $this->assertSame('2027-09-18', $deadline->fresh()->fecha_vencimiento_2->toDateString());
+
+        // Quitarla deja la principal y solo sus tres alertas.
+        $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 9]), ['fecha' => '2027-09-17', 'fecha_2' => null])->assertOk();
+        $deadline->refresh();
+        $this->assertNull($deadline->fecha_vencimiento_2);
+        $this->assertSame('2027-09-17', $deadline->fecha_vencimiento->toDateString());
+        $this->assertSame(3, $deadline->alerts()->scheduled()->count());
+
+        $this->actingAs($user)->patchJson(route('financial.closing.cell', [$activity, 9]), ['fecha' => '2027-09-17', 'fecha_2' => 'x'])
+            ->assertStatus(422)->assertJsonValidationErrors('fecha_2');
+    }
+
+    public function test_alerts_are_sent_independently_for_both_dates_and_not_duplicated_when_equal(): void
+    {
+        Mail::fake();
+        $activity = $this->makeActivity([3 => '2027-03-10']);
+        $deadline = $activity->deadlinesByMonth()[3];
+        $deadline->update(['fecha_vencimiento_2' => '2027-03-26']);
+
+        $this->assertSame(6, $deadline->alerts()->scheduled()->count());
+        $this->assertSame(1, ClosingActivity::query()->count());
+        $this->assertSame(1, $activity->deadlines()->count());
+
+        $service = app(ClosingAlertService::class);
+        $expected = [
+            '2027-03-05' => [ClosingAlert::TYPE_BEFORE, '2027-03-10'],
+            '2027-03-09' => [ClosingAlert::TYPE_DAY_BEFORE, '2027-03-10'],
+            '2027-03-10' => [ClosingAlert::TYPE_DUE, '2027-03-10'],
+            '2027-03-21' => [ClosingAlert::TYPE_BEFORE, '2027-03-26'],
+            '2027-03-25' => [ClosingAlert::TYPE_DAY_BEFORE, '2027-03-26'],
+            '2027-03-26' => [ClosingAlert::TYPE_DUE, '2027-03-26'],
+        ];
+        foreach (\Carbon\CarbonPeriod::create('2027-03-01', '2027-03-28') as $day) {
+            $this->travelTo($day->format('Y-m-d') . ' 07:00:00');
+            $sent = $service->run()['sent'];
+            $this->assertSame(isset($expected[$day->format('Y-m-d')]) ? 1 : 0, $sent, $day->format('Y-m-d'));
+            $this->assertSame(0, $service->run()['sent']);
+        }
+        Mail::assertSent(ClosingDeadlineAlertMail::class, 6);
+        foreach ($expected as [$type, $due]) {
+            Mail::assertSent(ClosingDeadlineAlertMail::class, fn ($mail) => $mail->type === $type
+                && $mail->dueOn?->toDateString() === $due
+                && $mail->hasTo('dugar@colvanet.com'));
+        }
+        // El correo de la segunda fecha muestra la segunda fecha.
+        Mail::assertSent(ClosingDeadlineAlertMail::class, fn ($mail) => $mail->dueOn?->toDateString() === '2027-03-26'
+            && str_contains($mail->render(), ClosingDeadline::spanishDate(\Carbon\Carbon::parse('2027-03-26'))));
+
+        // Fechas iguales: solo tres alertas.
+        $other = $activity->deadlines()->create(['mes' => 5, 'fecha_vencimiento' => '2027-05-20', 'fecha_vencimiento_2' => '2027-05-20']);
+        $this->assertNull($other->fresh()->fecha_vencimiento_2);
+        $this->assertSame(3, $other->alerts()->count());
+    }
+
+    public function test_indicator_uses_the_next_pending_date(): void
+    {
+        $deadline = $this->makeActivity([3 => '2027-03-10'])->deadlinesByMonth()[3];
+        $deadline->update(['fecha_vencimiento_2' => '2027-03-26']);
+
+        $this->assertSame('abierto', $deadline->indicator(\Carbon\Carbon::parse('2027-03-01'))['key']);
+        $this->assertSame('proximo', $deadline->indicator(\Carbon\Carbon::parse('2027-03-07'))['key']);
+        $this->assertSame('hoy', $deadline->indicator(\Carbon\Carbon::parse('2027-03-10'))['key']);
+        $this->assertSame('abierto', $deadline->indicator(\Carbon\Carbon::parse('2027-03-11'))['key']);
+        $this->assertSame('hoy', $deadline->indicator(\Carbon\Carbon::parse('2027-03-26'))['key']);
+        $this->assertSame('vencido', $deadline->indicator(\Carbon\Carbon::parse('2027-03-27'))['key']);
+    }
+
+    public function test_second_date_survives_export_reimport_and_year_copy(): void
+    {
+        Mail::fake();
+        $user = $this->userWith();
+        $activity = $this->makeActivity([8 => '2027-08-17', 9 => '2027-09-17']);
+        $deadline = $activity->deadlinesByMonth()[9];
+        $deadline->update(['fecha_vencimiento_2' => '2027-09-18', 'observaciones' => 'Antes de las 12 m.']);
+
+        $path = $this->actingAs($user)->get(route('financial.closing.export', ['anio' => 2027]))->assertOk()->getFile()->getPathname();
+        $copy = tempnam(sys_get_temp_dir(), 'exp') . '.xlsx';
+        copy($path, $copy);
+
+        // Las dos fechas se ven en la celda del mes, una debajo de la otra; no van en el comentario.
+        $sheet = IOFactory::load($copy)->getSheetByName('CRONOGRAMA 2027');
+        $this->assertSame("17/09/2027\n18/09/2027", $sheet->getCell('L3')->getValue());
+        $this->assertTrue($sheet->getStyle('L3')->getAlignment()->getWrapText());
+        $this->assertGreaterThanOrEqual(30, $sheet->getRowDimension(3)->getRowHeight());
+        $this->assertSame('Antes de las 12 m.', $sheet->getComment('L3')->getText()->getPlainText());
+        // Un mes con una sola fecha conserva el formato de fecha actual.
+        $this->assertTrue(is_numeric($sheet->getCell('K3')->getValue()));
+        $this->assertStringContainsString('mmmm', $sheet->getStyle('K3')->getNumberFormat()->getFormatCode());
+        $this->assertSame('2027-08-17', ExcelDate::excelToDateTimeObject($sheet->getCell('K3')->getValue())->format('Y-m-d'));
+
+        $deadline->update(['fecha_vencimiento_2' => null]);
+        $this->actingAs($user)
+            ->post(route('financial.closing.import'), ['archivo' => new UploadedFile($copy, 'export.xlsx', null, null, true)])
+            ->assertSessionHas('import_report', fn ($r) => $r['created'] === 0);
+
+        $deadline->refresh();
+        $this->assertSame(1, ClosingActivity::query()->count());
+        $this->assertSame('2027-09-17', $deadline->fecha_vencimiento->toDateString());
+        $this->assertSame('2027-09-18', $deadline->fecha_vencimiento_2->toDateString());
+        $this->assertSame('Antes de las 12 m.', $deadline->observaciones);
+        $this->assertNull($activity->deadlinesByMonth()[8]->fecha_vencimiento_2);
+
+        $this->actingAs($user)->post(route('financial.closing.settings.years.store'), [
+            'anio' => 2028,
+            'copiar_de' => $activity->id_cronogramas_cierre,
+            'fechas' => 'proponer',
+        ])->assertRedirect();
+        $september = ClosingSchedule::query()->where('anio', 2028)->firstOrFail()->activities()->firstOrFail()->deadlinesByMonth()[9];
+        $this->assertSame('2028-09-17', $september->fecha_vencimiento->toDateString());
+        $this->assertSame('2028-09-18', $september->fecha_vencimiento_2->toDateString());
+    }
+
+    // ------------------------------------------------------------------ Aviso de nueva actividad
+
+    public function test_new_activity_notifies_responsibles_and_cc_by_mail_and_bell_once(): void
+    {
+        Mail::fake();
+        $creator = $this->userWith();
+        $area = ClosingArea::findOrCreateByName('Operaciones');
+        $ana = User::factory()->create(['name' => 'Ana', 'last_name' => 'Uno', 'email' => 'ana@colvanet.com', 'is_active' => true]);
+        $beto = User::factory()->create(['name' => 'Beto', 'last_name' => 'Dos', 'email' => 'beto@colvanet.com', 'is_active' => true]);
+        $carla = User::factory()->create(['name' => 'Carla', 'last_name' => 'Tres', 'email' => 'carla@colvanet.com', 'is_active' => true]);
+
+        $this->actingAs($creator)->post(route('financial.closing.store'), [
+            'anio' => 2027,
+            'conceptos' => [[
+                'id_areas_cierre' => $area->id_areas_cierre,
+                'concepto' => 'Conciliación bancaria',
+                'usuarios' => [$ana->id, $beto->id],
+                // Beto es responsable y está en copia: un solo aviso por canal.
+                'copias' => [$beto->id, $carla->id],
+                'meses' => [9 => ['fecha' => '2027-09-17', 'fecha_2' => '2027-09-18'], 10 => ['no_aplica' => 1]],
+            ]],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $activity = ClosingActivity::query()->where('concepto', 'Conciliación bancaria')->firstOrFail();
+
+        // Correo: Para responsables, CC copias, sin repetir a Beto.
+        Mail::assertSent(ClosingActivityCreatedMail::class, 1);
+        Mail::assertSent(ClosingActivityCreatedMail::class, function (ClosingActivityCreatedMail $mail) use ($activity) {
+            $html = $mail->render();
+
+            return $mail->hasTo('ana@colvanet.com') && $mail->hasTo('beto@colvanet.com')
+                && $mail->hasCc('carla@colvanet.com') && ! $mail->hasCc('beto@colvanet.com')
+                && count($mail->to) === 2 && count($mail->cc) === 1
+                && $mail->subject === 'Nueva actividad asignada - Cronograma de Cierre'
+                && str_contains($html, 'Conciliación bancaria')
+                && str_contains($html, 'Se te ha asignado una actividad en el Cronograma de Cierre Contable')
+                && str_contains($html, '17/09/2027 y 18/09/2027')
+                && str_contains($html, e($activity->url()));
+        });
+
+        // Campana: una notificación para cada uno (Beto solo una) y ninguna para quien la creó.
+        foreach ([$ana, $beto, $carla] as $user) {
+            $notifications = $user->fresh()->notifications;
+            $this->assertCount(1, $notifications, $user->email);
+            $data = $notifications->first()->data;
+            $this->assertSame('Nueva actividad asignada', $data['title']);
+            $this->assertSame('Se te ha asignado una actividad en el Cronograma de Cierre Contable.', $data['body']);
+            $this->assertSame('Conciliación bancaria · Operaciones', $data['extra']);
+            $this->assertSame($activity->url(), $data['url']);
+            $this->assertSame('closing_activity', $notifications->first()->type);
+        }
+        $this->assertCount(0, $creator->fresh()->notifications);
+
+        // La campana la muestra como las de Tareas y el enlace lleva a la actividad resaltada.
+        $this->actingAs($carla)->getJson(route('notifications.index'))
+            ->assertOk()
+            ->assertJsonPath('unread_count', 1)
+            ->assertJsonPath('notifications.0.title', 'Nueva actividad asignada')
+            ->assertJsonPath('notifications.0.url', $activity->url());
+        $this->assertStringContainsString('actividad=' . $activity->id_actividades_cierre, $activity->url());
+        $this->assertStringEndsWith('#actividad-' . $activity->id_actividades_cierre, $activity->url());
+        $this->actingAs($carla)->get(parse_url($activity->url(), PHP_URL_PATH) . '?' . parse_url($activity->url(), PHP_URL_QUERY))
+            ->assertOk()
+            ->assertSee('id="actividad-' . $activity->id_actividades_cierre . '"', false)
+            ->assertSee('row-focus', false);
+
+        // Editar la actividad no vuelve a enviar el aviso de creación.
+        $this->actingAs($creator)->put(route('financial.closing.update', $activity), [
+            'id_areas_cierre' => $area->id_areas_cierre,
+            'concepto' => 'Conciliación bancaria',
+            'usuarios' => [$ana->id, $beto->id],
+            'copias' => [$carla->id],
+            'meses' => [9 => ['fecha' => '2027-09-20']],
+        ])->assertRedirect();
+        Mail::assertSent(ClosingActivityCreatedMail::class, 1);
+        $this->assertCount(1, $ana->fresh()->notifications);
+    }
+
+    public function test_each_new_concept_sends_its_own_notice(): void
+    {
+        Mail::fake();
+        $creator = $this->userWith();
+        $area = ClosingArea::findOrCreateByName('Nomina');
+        $ana = User::factory()->create(['email' => 'ana@colvanet.com', 'is_active' => true]);
+
+        $this->actingAs($creator)->post(route('financial.closing.store'), [
+            'anio' => 2027,
+            'seccion' => 'ANEXOS',
+            'conceptos' => [
+                ['id_areas_cierre' => $area->id_areas_cierre, 'concepto' => 'Anexo 1', 'usuarios' => [$ana->id]],
+                ['id_areas_cierre' => $area->id_areas_cierre, 'concepto' => 'Anexo 2', 'usuarios' => [$ana->id]],
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        Mail::assertSent(ClosingActivityCreatedMail::class, 2);
+        Mail::assertSent(ClosingActivityCreatedMail::class, fn ($mail) => $mail->activity->concepto === 'Anexo 1' && $mail->cc === []);
+        $this->assertCount(2, $ana->fresh()->notifications);
     }
 }

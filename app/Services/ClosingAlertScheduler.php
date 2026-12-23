@@ -5,12 +5,16 @@ namespace App\Services;
 use App\Models\ClosingActivity;
 use App\Models\ClosingAlert;
 use App\Models\ClosingDeadline;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 
 /**
- * Programa (o recalcula) las alertas de cada vencimiento:
- *  - "previa": 5 días calendario antes (ClosingAlert::DAYS_BEFORE).
+ * Programa (o recalcula) las alertas de cada vencimiento (ClosingAlert::OFFSETS):
+ *  - "previa": exactamente 5 días calendario antes.
+ *  - "previa_1": exactamente 1 día antes.
  *  - "vencimiento": el mismo día.
+ * Si el día de una alerta ya pasó cuando se registra la fecha, esa alerta no se programa
+ * (no se envía tarde, p. ej. a 3 días del vencimiento).
  *
  * Las alertas están siempre activas y no se configuran desde la interfaz. Se recalculan
  * automáticamente al guardar un vencimiento y al activar/desactivar una actividad o un cronograma.
@@ -18,42 +22,73 @@ use Illuminate\Support\Carbon;
  */
 class ClosingAlertScheduler
 {
-    public function syncDeadline(ClosingDeadline $deadline): void
+    public function syncDeadline(ClosingDeadline $deadline, ?CarbonInterface $today = null): void
     {
         $deadline->loadMissing('activity.schedule');
-        $date = $deadline->fecha_vencimiento?->copy()->startOfDay();
+        // Fecha principal y segunda fecha (si existe): cada una con sus propias alertas.
+        $dates = $deadline->dueDates();
 
         $eligible = $deadline->isAlertable()
             && $deadline->activity?->is_active
             && $deadline->activity?->schedule?->is_active;
 
-        // Elimina las alertas pendientes que ya no corresponden (fecha cambiada, N/A, completado, inactivo).
+        // Elimina las alertas pendientes que ya no corresponden (fecha cambiada o quitada, N/A, completado, inactivo).
         $deadline->alerts()
             ->scheduled()
-            ->when($eligible, fn ($q) => $q->whereDate('fecha_vencimiento', '!=', $date->toDateString()))
+            ->when($eligible, fn ($q) => $q->whereNotIn(
+                \Illuminate\Support\Facades\DB::raw('DATE(fecha_vencimiento)'),
+                array_map(fn (Carbon $d) => $d->toDateString(), $dates)
+            ))
             ->delete();
 
         if (! $eligible) {
             return;
         }
 
-        $today = today();
+        $today = Carbon::instance(($today ?? today())->toDateTime())->startOfDay();
 
-        if ($date->lt($today)) {
-            return;
+        foreach ($dates as $date) {
+            if ($date->lt($today)) {
+                continue;
+            }
+
+            foreach (ClosingAlert::OFFSETS as $type => $daysBefore) {
+                $sendOn = $date->copy()->subDays($daysBefore);
+
+                // Solo se programa si su día exacto aún no pasó. Las pendientes cuyo día ya pasó
+                // las marca como omitidas el envío diario (no se envían tarde).
+                if ($sendOn->gte($today)) {
+                    $this->schedule($deadline, $type, $date, $sendOn);
+                }
+            }
         }
+    }
 
-        $this->schedule($deadline, ClosingAlert::TYPE_DUE, $date, $date);
+    /** Programa las alertas que falten a los vencimientos de los próximos días (p. ej. "Falta 1 día" en fechas ya registradas). */
+    public function syncUpcoming(CarbonInterface $today): int
+    {
+        $today = Carbon::instance($today->toDateTime())->startOfDay();
+        $count = 0;
 
-        $days = ClosingAlert::DAYS_BEFORE;
+        ClosingDeadline::query()
+            ->with('activity.schedule')
+            ->where(function ($q) use ($today): void {
+                $from = $today->toDateString();
+                $to = $today->copy()->addDays(max(ClosingAlert::OFFSETS))->toDateString();
+                $q->where(fn ($a) => $a->whereDate('fecha_vencimiento', '>=', $from)->whereDate('fecha_vencimiento', '<=', $to));
 
-        if ($days > 0 && $date->gt($today)) {
-            // Si la fecha se registró con menos de N días de anticipación, el recordatorio sale en la próxima ejecución.
-            $planned = $date->copy()->subDays($days);
-            $this->schedule($deadline, ClosingAlert::TYPE_BEFORE, $date, $planned->lt($today) ? $today : $planned);
-        } else {
-            $deadline->alerts()->scheduled()->where('tipo', ClosingAlert::TYPE_BEFORE)->delete();
-        }
+                if (ClosingDeadline::secondDateEnabled()) {
+                    $q->orWhere(fn ($b) => $b->whereDate('fecha_vencimiento_2', '>=', $from)->whereDate('fecha_vencimiento_2', '<=', $to));
+                }
+            })
+            ->chunkById(200, function ($deadlines) use ($today, &$count): void {
+                foreach ($deadlines as $deadline) {
+                    $this->syncDeadline($deadline, $today);
+                    $count++;
+                }
+            }, 'id_vencimientos_cierre');
+
+        return $count;
     }
 
     public function syncActivity(ClosingActivity $activity): void
@@ -75,6 +110,7 @@ class ClosingAlertScheduler
             ->with('activity.schedule')
             ->where(function ($q): void {
                 $q->whereDate('fecha_vencimiento', '>=', today()->toDateString())
+                    ->when(ClosingDeadline::secondDateEnabled(), fn ($s) => $s->orWhereDate('fecha_vencimiento_2', '>=', today()->toDateString()))
                     ->orWhereHas('alerts', fn ($a) => $a->scheduled());
             })
             ->chunkById(200, function ($deadlines) use (&$count): void {

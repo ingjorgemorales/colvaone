@@ -83,7 +83,10 @@ class ClosingScheduleImportService
                     $parsed = $this->parseDeadlineCell($sheet->getCell($coordinate), $month, $year);
 
                     if (isset($comments[$coordinate])) {
-                        $parsed['observaciones'] = $this->commentText($comments[$coordinate]->getText()->getPlainText());
+                        $text = $comments[$coordinate]->getText()->getPlainText();
+                        // Archivos exportados antes: la segunda fecha venía en el comentario.
+                        $parsed['fecha_2'] ??= $parsed['tipo'] === 'fecha' ? $this->secondDateFromComment($text) : null;
+                        $parsed['observaciones'] = $this->commentText($text);
                     }
 
                     if ($parsed['tipo'] !== 'vacio' || ! empty($parsed['observaciones'])) {
@@ -358,6 +361,11 @@ class ClosingScheduleImportService
                 $attributes['observaciones'] = $data['observaciones'];
             }
 
+            // La celda define las fechas del mes: con una sola fecha se quita la segunda.
+            if (ClosingDeadline::secondDateEnabled()) {
+                $attributes['fecha_vencimiento_2'] = $data['fecha_2'] ?? null;
+            }
+
             $data['tipo'] === 'no_aplica' ? $stats['not_applicable']++ : $stats['deadlines']++;
 
             // Un archivo exportado trae valores en lugar de fórmulas: si la fecha no cambió se conserva la referencia.
@@ -402,6 +410,7 @@ class ClosingScheduleImportService
             'formula' => null,
             'requiere_revision' => false,
             'nota_revision' => null,
+            'fecha_2' => null,
         ];
 
         $raw = $cell->getValue();
@@ -436,6 +445,18 @@ class ClosingScheduleImportService
             return $result;
         }
 
+        // Dos fechas en la misma celda, una por línea (así las exporta ColvaOne).
+        $second = null;
+        if (is_string($value) && count($lines = array_values(array_filter(array_map('trim', preg_split('/\R/u', $value)), 'strlen'))) === 2) {
+            $first = $this->toDate($lines[0]);
+            $second = $first ? $this->toDate($lines[1]) : null;
+            if ($first && $second) {
+                $value = $lines[0];
+            } else {
+                $second = null;
+            }
+        }
+
         $date = $this->toDate($value);
 
         if (! $date) {
@@ -450,10 +471,14 @@ class ClosingScheduleImportService
 
         $result['tipo'] = 'fecha';
         $result['fecha'] = $date->toDateString();
+        $result['fecha_2'] = $second && ! $second->isSameDay($date) ? $second->toDateString() : null;
 
-        if (ClosingDeadline::isOutsidePeriod($date, $month, $year)) {
-            $result['requiere_revision'] = true;
-            $result['nota_revision'] = ClosingDeadline::periodNote($date, $month, $year);
+        foreach (array_filter([$date, $result['fecha_2'] ? $second : null]) as $checked) {
+            if (ClosingDeadline::isOutsidePeriod($checked, $month, $year)) {
+                $result['requiere_revision'] = true;
+                $result['nota_revision'] = ClosingDeadline::periodNote($checked, $month, $year);
+                break;
+            }
         }
 
         return $result;
@@ -635,11 +660,22 @@ class ClosingScheduleImportService
      * Limpia el texto de un comentario: quita las líneas de revisión que agrega la exportación
      * y mueve el autor ("Nombre Apellido:") que Excel antepone al final, entre paréntesis.
      */
+    /** "Segunda fecha: dd/mm/aaaa" del comentario de una celda, como AAAA-MM-DD. */
+    private function secondDateFromComment(string $text): ?string
+    {
+        if (! preg_match('/^\s*' . preg_quote(ClosingScheduleExcelService::SECOND_DATE_PREFIX, '/') . '\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/mu', $text, $m)
+            || ! checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+            return null;
+        }
+
+        return sprintf('%04d-%02d-%02d', $m[3], $m[2], $m[1]);
+    }
+
     private function commentText(string $text): string
     {
         $lines = array_values(array_filter(
             preg_split('/\R/u', trim($text)) ?: [],
-            fn ($line) => ! preg_match('/^\s*(Revisión:|Fecha propuesta pendiente)/u', $line)
+            fn ($line) => ! preg_match('/^\s*(Revisión:|Fecha propuesta pendiente|' . preg_quote(ClosingScheduleExcelService::SECOND_DATE_PREFIX, '/') . ')/u', $line)
         ));
         $author = null;
 

@@ -8,15 +8,30 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * Alerta por correo de un vencimiento. Se programa al guardar la fecha y se envía
  * con el comando diario. La llave (vencimiento, tipo, fecha) impide duplicados.
+ *
+ * Hay tres alertas por vencimiento y cada una sale solo en su día exacto:
+ * faltan 5 días, falta 1 día y vence hoy. Nunca antes, nunca después.
  */
 class ClosingAlert extends BaseModel
 {
     public const TYPE_BEFORE = 'previa';
+    public const TYPE_DAY_BEFORE = 'previa_1';
     public const TYPE_DUE = 'vencimiento';
 
+    /** Días calendario de anticipación del primer recordatorio (fijo, siempre activo). */
+    public const DAYS_BEFORE = 5;
+
     public const TYPES = [
-        self::TYPE_BEFORE => 'Recordatorio previo',
-        self::TYPE_DUE => 'Día del vencimiento',
+        self::TYPE_BEFORE => 'Faltan ' . self::DAYS_BEFORE . ' días',
+        self::TYPE_DAY_BEFORE => 'Falta 1 día',
+        self::TYPE_DUE => 'Vence hoy',
+    ];
+
+    /** Días antes del vencimiento en que se envía cada alerta (solo ese día). */
+    public const OFFSETS = [
+        self::TYPE_BEFORE => self::DAYS_BEFORE,
+        self::TYPE_DAY_BEFORE => 1,
+        self::TYPE_DUE => 0,
     ];
 
     public const STATUS_SCHEDULED = 'programada';
@@ -34,9 +49,6 @@ class ClosingAlert extends BaseModel
     ];
 
     public const MAX_ATTEMPTS = 3;
-
-    /** Días calendario de anticipación del recordatorio previo (fijo, siempre activo). */
-    public const DAYS_BEFORE = 5;
 
     protected $table = 'alertas_cierre';
 

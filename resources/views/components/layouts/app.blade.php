@@ -403,7 +403,8 @@
                         $hasPermission = empty($permissions)
                             || (is_array($permissions)
                                 ? auth()->user()->hasAnyPermission($permissions)
-                                : auth()->user()->hasPermission($permissions));
+                                : auth()->user()->hasPermission($permissions))
+                            || (! empty($item['gate']) && \Illuminate\Support\Facades\Gate::allows($item['gate']));
                     @endphp
                     @if($hasPermission)
                     <div @if($children) x-data="{ openSub: {{ $isActive ? 'true' : 'false' }} }" @endif>
@@ -430,7 +431,8 @@
                                         $childHasPermission = empty($childPermissions)
                                             || (is_array($childPermissions)
                                                 ? auth()->user()->hasAnyPermission($childPermissions)
-                                                : auth()->user()->hasPermission($childPermissions));
+                                                : auth()->user()->hasPermission($childPermissions))
+                                            || (! empty($child['gate']) && \Illuminate\Support\Facades\Gate::allows($child['gate']));
                                         $childActive = $childIsActive($child);
                                     @endphp
                                     @if($childHasPermission)

@@ -27,13 +27,21 @@ class ClosingAlertService
         $today = Carbon::instance(($today ?? today())->toDateTime())->startOfDay();
         $stats = ['processed' => 0, 'sent' => 0, 'errors' => 0, 'without_recipients' => 0, 'skipped' => 0];
 
+        if (! $dryRun) {
+            // Completa las alertas de los vencimientos cercanos (p. ej. "Falta 1 día" de fechas registradas antes de existir esa alerta).
+            app(ClosingAlertScheduler::class)->syncUpcoming($today);
+        }
+
         $alerts = ClosingAlert::query()
             ->where(function ($q): void {
                 $q->where('estado', ClosingAlert::STATUS_SCHEDULED)
                     ->orWhere(fn ($e) => $e->where('estado', ClosingAlert::STATUS_ERROR)->where('intentos', '<', ClosingAlert::MAX_ATTEMPTS));
             })
             ->whereDate('fecha_programada', '<=', $today->toDateString())
-            ->with(['deadline.activity.schedule', 'deadline.activity.area', 'deadline.activity.responsibles.user'])
+            ->with(array_merge(
+                ['deadline.activity.schedule', 'deadline.activity.area', 'deadline.activity.responsibles.user'],
+                \App\Models\ClosingActivity::ccEnabled() ? ['deadline.activity.ccUsers'] : []
+            ))
             ->orderBy('fecha_programada')
             ->orderBy('id_alertas_cierre')
             ->get();
@@ -55,7 +63,8 @@ class ClosingAlertService
             && $deadline->isAlertable()
             && $activity?->is_active
             && $activity->schedule?->is_active
-            && $deadline->fecha_vencimiento->isSameDay($alert->fecha_vencimiento);
+            // La alerta corresponde a la fecha principal o a la segunda fecha vigente del mes.
+            && collect($deadline->dueDates())->contains(fn ($date) => $date->isSameDay($alert->fecha_vencimiento));
 
         if (! $stillValid) {
             $stats['skipped']++;
@@ -67,21 +76,35 @@ class ClosingAlertService
         }
 
         $dueDate = $alert->fecha_vencimiento->copy()->startOfDay();
-        $missed = $alert->tipo === ClosingAlert::TYPE_DUE ? $today->gt($dueDate) : $today->gte($dueDate);
+        $daysBefore = ClosingAlert::OFFSETS[$alert->tipo] ?? null;
+        $sendOn = $daysBefore === null ? null : $dueDate->copy()->subDays($daysBefore);
 
-        if ($missed) {
+        // Programada antes de su día (datos anteriores a este ajuste): se corrige y espera su día.
+        if ($sendOn && $today->lt($sendOn)) {
+            $stats['processed']--;
+            if (! $dryRun) {
+                $alert->update(['fecha_programada' => $sendOn->toDateString()]);
+            }
+
+            return;
+        }
+
+        // Cada alerta se envía solo en su día exacto: nunca tarde (ni después del vencimiento).
+        if (! $sendOn || $today->gt($sendOn)) {
             $stats['skipped']++;
             if (! $dryRun) {
+                $previous = $alert->estado === ClosingAlert::STATUS_ERROR && $alert->mensaje_error ? ' Último error: ' . $alert->mensaje_error : '';
                 $alert->update([
                     'estado' => ClosingAlert::STATUS_SKIPPED,
-                    'mensaje_error' => 'No se envió porque el proceso de alertas no se ejecutó dentro del plazo.',
+                    'mensaje_error' => mb_substr('No se envió porque ya pasó el día previsto' . ($sendOn ? ' (' . $sendOn->format('d/m/Y') . ')' : '') . '. Esta alerta solo se envía ese día.' . $previous, 0, 1000),
                 ]);
             }
 
             return;
         }
 
-        ['recipients' => $list, 'without_email' => $withoutEmail] = $activity->alertRecipients();
+        // Para: responsables. CC: usuarios en copia (sin repetir a quien ya es responsable).
+        ['recipients' => $list, 'without_email' => $withoutEmail, 'to' => $to, 'cc' => $cc] = $activity->mailRecipients();
         $recipients = collect($list)->keyBy('email')->all();
 
         $note = $withoutEmail ? 'Responsables sin correo configurado: ' . implode(', ', $withoutEmail) . '.' : null;
@@ -92,7 +115,7 @@ class ClosingAlertService
                 $alert->update([
                     'estado' => ClosingAlert::STATUS_NO_RECIPIENTS,
                     'destinatarios' => [],
-                    'mensaje_error' => $note ?? 'La actividad no tiene responsables activos con correo.',
+                    'mensaje_error' => $note ?? 'La actividad no tiene responsables activos ni usuarios en copia con correo.',
                     'intentos' => $alert->intentos + 1,
                 ]);
             }
@@ -109,7 +132,11 @@ class ClosingAlertService
         $daysLeft = (int) $today->diffInDays($dueDate, false);
 
         try {
-            Mail::to(array_keys($recipients))->send(new ClosingDeadlineAlertMail($deadline, $alert->tipo, $daysLeft));
+            $mail = $to ? Mail::to($to) : Mail::cc($cc);
+            if ($to && $cc) {
+                $mail->cc($cc);
+            }
+            $mail->send(new ClosingDeadlineAlertMail($deadline, $alert->tipo, $daysLeft, $dueDate));
 
             $alert->update([
                 'estado' => ClosingAlert::STATUS_SENT,

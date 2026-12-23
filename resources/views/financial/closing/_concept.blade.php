@@ -13,6 +13,7 @@
     $o = fn (string $key, $default = null) => $useOld ? old($dotPrefix . $key, $default) : $default;
     $err = fn (string $key): ?string => $useOld ? $errors->first($dotPrefix . $key) : null;
     $cardUsers = collect($o('usuarios', $selectedUsers))->map(fn ($id) => (int) $id)->all();
+    $cardCc = collect($o('copias', $selectedCc ?? []))->map(fn ($id) => (int) $id)->all();
     $cardKept = collect($o('responsables', $keptResponsibles->pluck('id_responsables_cierre')->all()))->map(fn ($id) => (int) $id)->all();
 @endphp
 <div class="closing-card concept-card" data-concept>
@@ -81,6 +82,25 @@
                 @if($message = $err('usuarios.*'))<div class="form-error">{{ $message }}</div>@endif
             </div>
 
+            @if($ccEnabled ?? false)
+                <div class="full">
+                    <label class="form-label">Enviar copia a (CC)</label>
+                    <input type="search" class="form-input" style="margin-bottom: 6px" placeholder="Buscar usuario por nombre o correo…" aria-label="Buscar usuario para enviar copia" oninput="filterResponsibles(this)">
+                    <div class="resp-box">
+                        @foreach($users as $u)
+                            @php $fullName = \App\Models\ClosingResponsible::userFullName($u); @endphp
+                            <label data-name="{{ \App\Models\ClosingResponsible::normalize($fullName . ' ' . $u->email) }}">
+                                <input type="checkbox" name="{{ $n('copias[]') }}" value="{{ $u->id }}" @checked(in_array($u->id, $cardCc, true))>
+                                <span class="resp-name">{{ $fullName }}@if($u->position)<small> · {{ $u->position }}</small>@endif</span>
+                                <span class="resp-mail">{{ $u->email }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                    <div class="form-help">Opcional. Reciben en copia las alertas de vencimiento y los avisos de cambio de estado, y pueden consultar la actividad en el cronograma, sin editarla. Si un responsable también está en copia, recibe un solo correo.</div>
+                    @if($message = $err('copias.*'))<div class="form-error">{{ $message }}</div>@endif
+                </div>
+            @endif
+
             @if($notesField?->is_active)
                 <div class="full">
                     <label class="form-label" for="observaciones-{{ $uid }}">Observaciones @if($notesField->obligatorio)<span class="req">*</span>@endif</label>
@@ -130,6 +150,7 @@
                         $deadline = $deadlines[$m] ?? null;
                         $na = (bool) $o("meses.$m.no_aplica", $deadline?->no_aplica);
                         $needsReview = $deadline && ($deadline->requiere_revision || $deadline->es_propuesta);
+                        $secondDate = $o("meses.$m.fecha_2", $deadline?->fecha_vencimiento_2?->toDateString());
                     @endphp
                     <div class="month-card {{ $needsReview ? 'review' : '' }}" data-month-card>
                         <h4>
@@ -140,6 +161,18 @@
                         </h4>
                         <input type="date" name="{{ $n("meses[$m][fecha]") }}" class="form-input" aria-label="Fecha {{ $monthName }}"
                                value="{{ $o("meses.$m.fecha", $deadline?->fecha_vencimiento?->toDateString()) }}" @disabled($na) data-date>
+                        @if(\App\Models\ClosingDeadline::secondDateEnabled())
+                            {{-- Segunda fecha opcional del mes (alertas propias). --}}
+                            <div class="second-date" data-second-date @if(! filled($secondDate)) hidden @endif>
+                                <label class="second-date-label">Segunda fecha (opcional)</label>
+                                <div class="second-date-row">
+                                    <input type="date" name="{{ $n("meses[$m][fecha_2]") }}" class="form-input" aria-label="Segunda fecha {{ $monthName }}"
+                                           value="{{ $secondDate }}" @disabled($na || ! filled($secondDate)) data-date-2>
+                                    <button type="button" class="action-btn danger" title="Quitar la segunda fecha" aria-label="Quitar la segunda fecha de {{ $monthName }}" data-remove-date><i data-lucide="x"></i></button>
+                                </div>
+                            </div>
+                            <button type="button" class="add-date-btn" data-add-date @if(filled($secondDate) || $na) hidden @endif><i data-lucide="plus"></i> Agregar otra fecha</button>
+                        @endif
                         <select name="{{ $n("meses[$m][id_estados_cierre]") }}" class="form-select" aria-label="Estado {{ $monthName }}">
                             @foreach($statuses as $status)
                                 <option value="{{ $status->id_estados_cierre }}" @selected((int) $o("meses.$m.id_estados_cierre", $deadline?->id_estados_cierre ?? \App\Models\ClosingStatus::pendingId()) === $status->id_estados_cierre)>{{ $status->nombre }}</option>
@@ -155,6 +188,7 @@
                             <label class="form-check" style="font-size: 12px"><input type="checkbox" name="{{ $n("meses[$m][validar]") }}" value="1"> Confirmo que la fecha es correcta</label>
                         @endif
                         @if($message = $err("meses.$m.fecha"))<div class="form-error">{{ $message }}</div>@endif
+                        @if($message = $err("meses.$m.fecha_2"))<div class="form-error">{{ $message }}</div>@endif
                     </div>
                 @endforeach
             </div>

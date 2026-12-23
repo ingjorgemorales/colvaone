@@ -16,6 +16,7 @@
         'mes' => $monthName . ' ' . $activity->schedule->anio,
         'concepto' => \Illuminate\Support\Str::limit($activity->concepto, 90),
         'fecha' => $deadline?->fecha_vencimiento?->toDateString(),
+        'fecha2' => $deadline?->fecha_vencimiento_2?->toDateString(),
         'noAplica' => (bool) $deadline?->no_aplica,
         'estado' => $deadline?->id_estados_cierre,
         'observaciones' => $deadline?->observaciones,
@@ -31,6 +32,7 @@
 
     $tooltip = collect([
         $monthName . ': ' . ($deadline?->fecha_vencimiento ? \App\Models\ClosingDeadline::spanishDate($deadline->fecha_vencimiento) : ($deadline?->no_aplica ? 'No aplica' : 'Sin fecha programada')),
+        $deadline?->fecha_vencimiento_2 ? 'Segunda fecha: ' . \App\Models\ClosingDeadline::spanishDate($deadline->fecha_vencimiento_2) : null,
         $indicator['label'] . ($indicator['status'] && $indicator['status'] !== $indicator['label'] ? ' · ' . $indicator['status'] : ''),
         $showNotes && $deadline?->observaciones ? 'Obs.: ' . $deadline->observaciones : null,
         $deadline?->requiere_revision ? 'Revisión: ' . $deadline->nota_revision : null,
@@ -46,6 +48,9 @@
         <span class="cell-na">N/A</span>
     @elseif($deadline?->fecha_vencimiento)
         <span class="cell-date">{{ $deadline->fecha_vencimiento->format('d/m/Y') }}</span>
+        @if($deadline->fecha_vencimiento_2)
+            <span class="cell-date cell-date-2" title="Segunda fecha">{{ $deadline->fecha_vencimiento_2->format('d/m/Y') }}</span>
+        @endif
         <span class="cell-meta">
             {{ mb_substr(\App\Models\ClosingDeadline::WEEKDAYS[$deadline->fecha_vencimiento->dayOfWeek], 0, 3) }}
             @if(in_array($indicator['key'], ['vencido', 'hoy', 'proximo'], true))

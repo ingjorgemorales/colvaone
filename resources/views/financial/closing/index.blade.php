@@ -70,6 +70,9 @@
         .concept-actions .action-btn { width: 26px; height: 26px; border-radius: 7px; }
         .concept-actions .action-btn svg { width: 13px; height: 13px; }
         tr.row-inactive td { background-color: #f8fafc; }
+        /* Actividad abierta desde una notificación. */
+        tr.row-focus td { animation: row-focus 4s ease-out 1; }
+        @keyframes row-focus { 0%, 60% { background-color: #fff4c2; } 100% { background-color: inherit; } }
         tr.row-inactive .concept-text, tr.row-inactive .area-name { color: #94a3b8; text-decoration: line-through; }
 
         .cell-month {
@@ -81,6 +84,7 @@
         .cell-month.is-month { box-shadow: inset 0 0 0 1px rgba(18,63,110,.35); }
         /* .cell-month.has-review y .flag-review toman el color de "Requiere revisión" (Ajustes > Estados). */
         .cell-date { display: block; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+        .cell-date-2 { font-weight: 600; color: #334155; border-top: 1px dashed rgba(100,116,139,.35); margin-top: 2px; padding-top: 2px; }
         .cell-meta { display: block; font-size: 11px; color: #64748b; margin-top: 1px; text-transform: capitalize; }
         .cell-meta strong { color: var(--ind); text-transform: none; }
         /* Estado asignado (Pendiente, En proceso, Completado...) con su color de Ajustes > Estados. */
@@ -136,7 +140,12 @@
         @if($visibility === 'own')
             <div class="alert-box alert-info">
                 <i data-lucide="user-check"></i>
-                <span>Estás viendo únicamente las actividades en las que estás asignado como responsable.</span>
+                <span>Estás viendo únicamente las actividades en las que estás asignado como responsable o en copia. Las actividades en copia son solo de consulta.</span>
+            </div>
+        @elseif($visibility === 'none')
+            <div class="alert-box alert-info">
+                <i data-lucide="mail"></i>
+                <span>Estás viendo las actividades en las que estás en copia. Son solo de consulta: puedes ver sus fechas y estados, pero no modificarlas.</span>
             </div>
         @endif
 
@@ -318,8 +327,12 @@
                                         </tr>
                                     @endif
                                     @foreach($group['actividades'] as $activity)
-                                    @php $byMonth = $activity->deadlinesByMonth(); @endphp
-                                    <tr class="{{ $activity->is_active ? '' : 'row-inactive' }}">
+                                    @php
+                                        $byMonth = $activity->deadlinesByMonth();
+                                        // En copia (sin ser responsable ni ver todas): solo consulta.
+                                        $manageable = $activity->canBeManagedBy($user);
+                                    @endphp
+                                    <tr id="actividad-{{ $activity->id_actividades_cierre }}" class="{{ $activity->is_active ? '' : 'row-inactive' }} {{ (int) request('actividad') === $activity->id_actividades_cierre ? 'row-focus' : '' }}">
                                         <td class="col-area"><span class="area-name">{{ $activity->area?->nombre }}</span></td>
                                         <td class="col-resp">
                                             <div class="resp-list">
@@ -332,9 +345,10 @@
                                         </td>
                                         <td class="col-concept">
                                             <div class="concept-text">{{ $activity->concepto }}</div>
-                                            @if($activity->requiere_revision || ! $activity->is_active || ($notesInTable && $activity->observaciones) || $customFields->isNotEmpty())
+                                            @if(! $manageable || $activity->requiere_revision || ! $activity->is_active || ($notesInTable && $activity->observaciones) || $customFields->isNotEmpty())
                                                 <div style="margin-top: 4px">
                                                     @if(! $activity->is_active)<span class="chip">Inactiva</span>@endif
+                                                    @if(! $manageable)<span class="chip" title="Estás en copia de esta actividad: puedes consultarla, pero no modificarla."><i data-lucide="mail" style="width: 11px; height: 11px"></i> En copia</span>@endif
                                                     @if($activity->requiere_revision)<span class="chip warn" title="{{ $activity->nota_revision }}"><i data-lucide="alert-triangle" style="width: 11px; height: 11px"></i> Revisar</span>@endif
                                                     @if($notesInTable && $activity->observaciones)<span class="chip" title="{{ $activity->observaciones }}"><i data-lucide="message-square-text" style="width: 11px; height: 11px"></i> Obs.</span>@endif
                                                     @foreach($customFields as $field)
@@ -344,7 +358,7 @@
                                                     @endforeach
                                                 </div>
                                             @endif
-                                            @if($canEdit || $canToggle)
+                                            @if($manageable && ($canEdit || $canToggle))
                                                 <div class="concept-actions">
                                                     @if($canEdit)
                                                         <a href="{{ route('financial.closing.edit', $activity) }}" class="action-btn" title="Editar área, responsables, concepto y fechas"><i data-lucide="pencil"></i></a>
@@ -367,8 +381,8 @@
                                                 'month' => $m,
                                                 'deadline' => $byMonth[$m] ?? null,
                                                 'highlightMonth' => $filters['mes'],
-                                                'canEditDates' => $canEdit,
-                                                'canEditStatus' => $canStatus,
+                                                'canEditDates' => $canEdit && $manageable,
+                                                'canEditStatus' => $canStatus && $manageable,
                                                 'showNotes' => $notesInTable,
                                             ])
                                         @endforeach
@@ -414,6 +428,21 @@
                         <input type="date" id="cell-fecha" class="form-input" @disabled(! $canEdit)>
                         <div class="form-help">La fecha se guarda tal como se registra, aunque sea de otro mes o año.</div>
                     </div>
+                    @if(\App\Models\ClosingDeadline::secondDateEnabled())
+                        {{-- Segunda fecha opcional del mes (tiene sus propias alertas). --}}
+                        <div id="cell-second" style="display: none">
+                            <label class="form-label" for="cell-fecha-2">Segunda fecha (opcional)</label>
+                            <div style="display: flex; gap: 6px; align-items: center">
+                                <input type="date" id="cell-fecha-2" class="form-input" style="flex: 1; min-width: 0" @disabled(! $canEdit)>
+                                @if($canEdit)
+                                    <button type="button" id="cell-remove-date" class="action-btn danger" title="Quitar la segunda fecha" aria-label="Quitar la segunda fecha"><i data-lucide="x"></i></button>
+                                @endif
+                            </div>
+                        </div>
+                        @if($canEdit)
+                            <div><button type="button" id="cell-add-date" class="btn-pill-secondary btn-pill-sm" style="display: none"><i data-lucide="plus"></i> Agregar otra fecha</button></div>
+                        @endif
+                    @endif
                     <label class="form-check"><input type="checkbox" id="cell-na" @disabled(! $canEdit)> No aplica (N/A) — no genera alertas</label>
                     <div>
                         <label class="form-label" for="cell-estado">Estado</label>
@@ -441,6 +470,8 @@
         </div>
 
         <script>
+            // Enlace desde una notificación: centra y resalta la actividad.
+            document.querySelector('tr.row-focus')?.scrollIntoView({ block: 'center' });
             (function () {
                 const modal = document.getElementById('cell-modal');
                 const form = document.getElementById('cell-form');
@@ -450,10 +481,27 @@
                 let currentCell = null;
                 let current = null;
 
+                const second = $('cell-second');
+                const addDate = $('cell-add-date');
+
+                // Muestra u oculta la segunda fecha; al ocultarla (o con N/A) se vacía.
+                function setSecond(visible) {
+                    if (!second) return;
+                    const na = $('cell-na').checked;
+                    visible = visible && !na;
+                    if (!visible) $('cell-fecha-2').value = '';
+                    second.style.display = visible ? '' : 'none';
+                    if (addDate) addDate.style.display = !visible && !na ? '' : 'none';
+                }
+
                 function syncNa() {
                     const na = $('cell-na').checked;
                     $('cell-fecha').disabled = na || {{ $canEdit ? 'false' : 'true' }};
+                    if (second) setSecond(second.style.display !== 'none');
                 }
+
+                if (addDate) addDate.addEventListener('click', () => { setSecond(true); $('cell-fecha-2').focus(); });
+                if ($('cell-remove-date')) $('cell-remove-date').addEventListener('click', () => { setSecond(false); if (addDate) addDate.focus(); });
 
                 function open(cell) {
                     currentCell = cell;
@@ -462,6 +510,10 @@
                     $('cell-modal-concept').textContent = current.concepto;
                     $('cell-fecha').value = current.fecha || '';
                     $('cell-na').checked = !!current.noAplica;
+                    if (second) {
+                        $('cell-fecha-2').value = current.fecha2 || '';
+                        setSecond(!!current.fecha2);
+                    }
                     $('cell-estado').value = current.estado || pendingId;
                     $('cell-obs').value = current.observaciones || '';
                     $('cell-validar').checked = false;
@@ -541,6 +593,7 @@
                     event.preventDefault();
                     save({
                         fecha: $('cell-na').checked ? null : ($('cell-fecha').value || null),
+                        ...(second ? { fecha_2: $('cell-na').checked || second.style.display === 'none' ? null : ($('cell-fecha-2').value || null) } : {}),
                         no_aplica: $('cell-na').checked,
                         id_estados_cierre: parseInt($('cell-estado').value, 10) || null,
                         observaciones: $('cell-obs').value.trim() || null,

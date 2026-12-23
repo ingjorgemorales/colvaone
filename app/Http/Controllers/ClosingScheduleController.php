@@ -15,6 +15,8 @@ use App\Services\ClosingAlertScheduler;
 use App\Services\ClosingAlertService;
 use App\Services\ClosingScheduleExcelService;
 use App\Services\ClosingScheduleImportService;
+use App\Services\ClosingActivityNotifier;
+use App\Services\ClosingStatusNotifier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -34,6 +36,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 class ClosingScheduleController extends Controller
 {
+    /** Cambios de estado del guardado en curso (se avisan por correo al terminar). */
+    private ?ClosingStatusNotifier $statusNotifier = null;
+
     public const INDICATOR_FILTERS = [
         'vencido' => 'Vencidos',
         'hoy' => 'Vencen hoy',
@@ -51,6 +56,12 @@ class ClosingScheduleController extends Controller
 
     public function index(Request $request): View
     {
+        // Con permiso de ver (propias o todas) o estando en copia de alguna actividad (solo consulta).
+        abort_unless(
+            $request->user()->hasAnyPermission(ClosingActivity::VIEW_PERMISSIONS) || ClosingActivity::hasCcAccess($request->user()),
+            403
+        );
+
         $schedule = $this->selectedSchedule($request);
         $filters = $this->filters($request);
 
@@ -93,13 +104,14 @@ class ClosingScheduleController extends Controller
         abort_unless($month >= 1 && $month <= 12, 404);
 
         $user = $request->user();
-        $this->authorizeActivity($user, $activity);
+        $this->authorizeManage($user, $activity);
         $canEdit = $user->hasPermission('closing.edit');
         $canStatus = $canEdit || $user->hasPermission('closing.status');
         abort_unless($canStatus, 403);
 
         $data = $request->validate([
             'fecha' => 'nullable|date',
+            'fecha_2' => 'nullable|date',
             'no_aplica' => 'nullable|boolean',
             'id_estados_cierre' => ['nullable', 'integer', Rule::in(ClosingStatus::assignable()->pluck('id_estados_cierre')->all())],
             'observaciones' => 'nullable|string|max:1000',
@@ -107,6 +119,7 @@ class ClosingScheduleController extends Controller
             'filtros' => 'nullable|array',
         ], [
             'fecha.date' => 'La fecha no es válida.',
+            'fecha_2.date' => 'La segunda fecha no es válida.',
             'id_estados_cierre.in' => 'El estado seleccionado no es válido.',
             'observaciones.max' => 'Las observaciones no pueden superar 1000 caracteres.',
         ]);
@@ -115,12 +128,18 @@ class ClosingScheduleController extends Controller
         $year = $activity->schedule->anio;
 
         $date = filled($data['fecha'] ?? null) ? Carbon::parse($data['fecha'])->startOfDay() : null;
+        // Segunda fecha: si la petición no la trae, se conserva la registrada.
+        $date2 = ClosingDeadline::secondDateEnabled() && $request->exists('fecha_2')
+            ? (filled($data['fecha_2'] ?? null) ? Carbon::parse($data['fecha_2'])->startOfDay() : null)
+            : $deadline?->fecha_vencimiento_2?->copy()->startOfDay();
         $notApplicable = (bool) ($data['no_aplica'] ?? false);
         $notes = filled($data['observaciones'] ?? null) ? trim($data['observaciones']) : null;
         $statusId = $data['id_estados_cierre'] ?? null;
+        [$date, $date2] = $this->normalizeDates($notApplicable ? null : $date, $notApplicable ? null : $date2);
 
         $structuralChange = $deadline
             ? ($deadline->fecha_vencimiento?->toDateString() !== $date?->toDateString()
+                || $deadline->fecha_vencimiento_2?->toDateString() !== $date2?->toDateString()
                 || $deadline->no_aplica !== $notApplicable
                 || (string) $deadline->observaciones !== (string) $notes
                 || (! empty($data['validar']) && ($deadline->requiere_revision || $deadline->es_propuesta)))
@@ -142,6 +161,7 @@ class ClosingScheduleController extends Controller
 
         $deadline ??= new ClosingDeadline(['id_actividades_cierre' => $activity->id_actividades_cierre, 'mes' => $month]);
         $dateChanged = $deadline->fecha_vencimiento?->toDateString() !== $date?->toDateString();
+        $secondChanged = $deadline->fecha_vencimiento_2?->toDateString() !== $date2?->toDateString();
 
         $deadline->fill([
             'fecha_vencimiento' => $date?->toDateString(),
@@ -149,15 +169,19 @@ class ClosingScheduleController extends Controller
             'observaciones' => $notes,
             'updated_by' => $user->id,
         ]);
+        if (ClosingDeadline::secondDateEnabled()) {
+            $deadline->fecha_vencimiento_2 = $date2?->toDateString();
+        }
 
         if ($dateChanged) {
             $deadline->es_calculada = false;
             $deadline->formula_origen = null;
             // Al registrar la fecha manualmente el usuario la valida (deja de ser propuesta).
             $deadline->es_propuesta = false;
-            $outside = ClosingDeadline::isOutsidePeriod($date, $month, $year);
-            $deadline->requiere_revision = $outside;
-            $deadline->nota_revision = $outside ? ClosingDeadline::periodNote($date, $month, $year) : null;
+        }
+
+        if ($dateChanged || $secondChanged) {
+            [$deadline->requiere_revision, $deadline->nota_revision] = $this->periodReview([$date, $date2], $month, $year);
         }
 
         if (! empty($data['validar'])) {
@@ -166,8 +190,15 @@ class ClosingScheduleController extends Controller
             $deadline->es_propuesta = false;
         }
 
+        $existed = $deadline->exists;
+        $previousStatus = $existed ? (int) $deadline->getOriginal('id_estados_cierre') : null;
         $this->applyStatus($deadline, $statusId, $user->id);
         $deadline->save();
+
+        // Aviso inmediato al responsable y a los usuarios en copia si el estado cambió.
+        $notifier = new ClosingStatusNotifier();
+        $notifier->record($deadline, $previousStatus, $existed);
+        $notifier->flush($user);
 
         $message = $deadline->requiere_revision
             ? 'Guardado. ' . $deadline->nota_revision
@@ -202,6 +233,7 @@ class ClosingScheduleController extends Controller
         $data = $this->validateNewActivities($request);
         $userId = $request->user()->id;
         $section = $data['seccion'];
+        $this->statusNotifier = new ClosingStatusNotifier();
 
         $created = DB::transaction(function () use ($data, $section, $userId): array {
             $schedule = ClosingSchedule::forYear($data['anio'], $userId);
@@ -227,6 +259,14 @@ class ClosingScheduleController extends Controller
             return $created;
         });
 
+        $this->statusNotifier->flush($request->user());
+
+        // Aviso de nueva actividad a responsables y usuarios en copia (correo + campana).
+        $activityNotifier = app(ClosingActivityNotifier::class);
+        foreach ($created as $activity) {
+            $activityNotifier->created($activity, $request->user());
+        }
+
         $count = count($created);
         $message = $count === 1
             ? "Actividad \"{$created[0]->concepto}\" registrada correctamente" . ($section ? " en la sección \"{$section}\"." : ' como actividad general.')
@@ -243,17 +283,18 @@ class ClosingScheduleController extends Controller
 
     public function edit(Request $request, ClosingActivity $activity): View
     {
-        $this->authorizeActivity($request->user(), $activity);
-        $activity->load(['deadlines', 'responsibles.user', 'schedule', 'area']);
+        $this->authorizeManage($request->user(), $activity);
+        $activity->load(array_merge(['deadlines', 'responsibles.user', 'schedule', 'area'], ClosingActivity::ccEnabled() ? ['ccUsers'] : []));
 
         return view('financial.closing.form', $this->formData($activity, $activity->schedule->anio));
     }
 
     public function update(Request $request, ClosingActivity $activity): RedirectResponse
     {
-        $this->authorizeActivity($request->user(), $activity);
+        $this->authorizeManage($request->user(), $activity);
         $data = $this->validateActivity($request, $activity);
         $userId = $request->user()->id;
+        $this->statusNotifier = new ClosingStatusNotifier();
 
         DB::transaction(function () use ($activity, $data, $userId): void {
             $attributes = [
@@ -277,6 +318,9 @@ class ClosingScheduleController extends Controller
             $this->saveActivityDetails($activity, $data, $userId);
         });
 
+        // Avisos de cambio de estado, después de guardar.
+        $this->statusNotifier->flush($request->user());
+
         return redirect()
             ->to($this->scheduleUrl($activity->schedule->anio, $activity->seccion))
             ->with('success', "Actividad \"{$activity->concepto}\" actualizada correctamente.");
@@ -284,7 +328,7 @@ class ClosingScheduleController extends Controller
 
     public function toggle(Request $request, ClosingActivity $activity, ClosingAlertScheduler $scheduler): RedirectResponse
     {
-        $this->authorizeActivity($request->user(), $activity);
+        $this->authorizeManage($request->user(), $activity);
         $activity->update([
             'is_active' => ! $activity->is_active,
             'updated_by' => $request->user()->id,
@@ -397,7 +441,10 @@ class ClosingScheduleController extends Controller
 
         $alerts = ClosingAlert::query()
             ->tap($visible)
-            ->with(['deadline.activity.schedule', 'deadline.activity.area', 'deadline.activity.responsibles.user'])
+            ->with(array_merge(
+                ['deadline.activity.schedule', 'deadline.activity.area', 'deadline.activity.responsibles.user'],
+                ClosingActivity::ccEnabled() ? ['deadline.activity.ccUsers'] : []
+            ))
             ->when(array_key_exists($status, ClosingAlert::STATUSES), fn (Builder $q) => $q->where('estado', $status))
             ->when(array_key_exists($type, ClosingAlert::TYPES), fn (Builder $q) => $q->where('tipo', $type))
             ->when($from, fn (Builder $q) => $q->whereDate('fecha_programada', '>=', $from))
@@ -410,7 +457,10 @@ class ClosingScheduleController extends Controller
                     ->orWhere(fn (Builder $p) => $p->where('estado', ClosingAlert::STATUS_SCHEDULED)
                         ->whereHas('deadline.activity.responsibles', fn ($r) => $r->where('responsables_cierre.is_active', true)
                             ->where(fn ($e) => $e->where('correos', 'like', "%{$search}%")
-                                ->orWhereHas('user', fn ($u) => $u->where('is_active', true)->where('email', 'like', "%{$search}%")))));
+                                ->orWhereHas('user', fn ($u) => $u->where('is_active', true)->where('email', 'like', "%{$search}%")))))
+                    ->when(ClosingActivity::ccEnabled(), fn (Builder $c) => $c->orWhere(fn (Builder $p) => $p->where('estado', ClosingAlert::STATUS_SCHEDULED)
+                        ->whereHas('deadline.activity.ccUsers', fn ($u) => $u->where('users.is_active', true)
+                            ->where(fn ($e) => $e->where('users.email', 'like', "%{$search}%")->orWhere('users.name', 'like', "%{$search}%")->orWhere('users.last_name', 'like', "%{$search}%")))));
             }))
             ->orderByRaw('CASE WHEN estado = ? THEN 1 ELSE 0 END', [ClosingAlert::STATUS_SCHEDULED])
             ->orderByDesc('fecha_programada')
@@ -444,9 +494,10 @@ class ClosingScheduleController extends Controller
     // ---------------------------------------------------------------------
 
     /** Una actividad que el usuario no puede ver tampoco puede consultarse ni modificarse. */
-    private function authorizeActivity(User $user, ClosingActivity $activity): void
+    /** Editar, cambiar estados o activar/desactivar: con "ver todas" o siendo responsable (no estando solo en copia). */
+    private function authorizeManage(User $user, ClosingActivity $activity): void
     {
-        abort_unless($activity->isVisibleTo($user), 403, 'No tienes permiso para ver esta actividad del cronograma.');
+        abort_unless($activity->canBeManagedBy($user), 403, 'No tienes permiso para modificar esta actividad del cronograma.');
     }
 
     /** Cronograma del año solicitado; si no se indica, el del año actual o el más reciente. */
@@ -489,7 +540,7 @@ class ClosingScheduleController extends Controller
         $month = $filters['mes'];
 
         $activities = $schedule->activities()
-            ->with(['area', 'responsibles', 'deadlines.completedBy'])
+            ->with(array_merge(['area', 'responsibles', 'deadlines.completedBy'], ClosingActivity::ccEnabled() ? ['ccUsers'] : []))
             // Todas, solo las propias o ninguna, según los permisos del rol.
             ->visibleTo($user)
             // "Ver inactivas" muestra únicamente las actividades desactivadas.
@@ -612,6 +663,11 @@ class ClosingScheduleController extends Controller
             'selectedUsers' => $activity->exists
                 ? $activity->responsibles->filter(fn (ClosingResponsible $r) => $r->user?->is_active)->pluck('user_id')->map(fn ($id) => (int) $id)->unique()->values()->all()
                 : [],
+            // Usuarios en copia (CC) de la actividad.
+            'selectedCc' => $activity->exists && ClosingActivity::ccEnabled()
+                ? $activity->ccUsers->pluck('id')->map(fn ($id) => (int) $id)->all()
+                : [],
+            'ccEnabled' => ClosingActivity::ccEnabled(),
             'keptResponsibles' => $activity->exists
                 ? $activity->responsibles->reject(fn (ClosingResponsible $r) => $r->user?->is_active)->values()
                 : collect(),
@@ -723,11 +779,14 @@ class ClosingScheduleController extends Controller
             "{$p}observaciones" => (ClosingField::isRequired('observaciones') ? 'required' : 'nullable') . '|string|max:2000',
             "{$p}usuarios" => 'nullable|array',
             "{$p}usuarios.*" => ['integer', Rule::exists('users', 'id')->where('is_active', true)],
+            "{$p}copias" => 'nullable|array',
+            "{$p}copias.*" => ['integer', Rule::exists('users', 'id')->where('is_active', true)],
             "{$p}responsables" => 'nullable|array',
             "{$p}responsables.*" => ['integer', Rule::exists('responsables_cierre', 'id_responsables_cierre')],
             "{$p}campos" => 'nullable|array',
             "{$p}meses" => 'nullable|array',
             "{$p}meses.*.fecha" => 'nullable|date',
+            "{$p}meses.*.fecha_2" => 'nullable|date',
             "{$p}meses.*.no_aplica" => 'nullable|boolean',
             "{$p}meses.*.observaciones" => 'nullable|string|max:1000',
             "{$p}meses.*.id_estados_cierre" => ['nullable', 'integer', Rule::in(ClosingStatus::assignable()->pluck('id_estados_cierre')->all())],
@@ -745,8 +804,10 @@ class ClosingScheduleController extends Controller
             "{$p}concepto.max" => $text('el concepto no puede superar 2000 caracteres.'),
             "{$p}observaciones.required" => $text('las observaciones son obligatorias.'),
             "{$p}meses.*.fecha.date" => $text('una de las fechas mensuales no tiene un formato válido.'),
+            "{$p}meses.*.fecha_2.date" => $text('una de las segundas fechas mensuales no tiene un formato válido.'),
             "{$p}responsables.*.exists" => $text('uno de los responsables seleccionados no existe.'),
             "{$p}usuarios.*.exists" => $text('uno de los usuarios seleccionados no existe o está inactivo.'),
+            "{$p}copias.*.exists" => $text('uno de los usuarios en copia no existe o está inactivo.'),
             "{$p}id_areas_cierre.required" => $text('selecciona un área.'),
             "{$p}id_areas_cierre.exists" => $text('el área seleccionada no existe.'),
         ];
@@ -799,6 +860,7 @@ class ClosingScheduleController extends Controller
             'observaciones' => filled($input['observaciones'] ?? null) ? trim($input['observaciones']) : null,
             'campos_extra' => array_filter($extra, fn ($v) => $v !== null) ?: null,
             'usuarios' => $input['usuarios'] ?? [],
+            'copias' => $input['copias'] ?? [],
             'responsables' => $input['responsables'] ?? [],
             'meses' => $input['meses'] ?? [],
         ];
@@ -869,6 +931,13 @@ class ClosingScheduleController extends Controller
 
         $activity->responsibles()->sync($ids->unique()->values()->all());
 
+        // Usuarios en copia (CC).
+        if (ClosingActivity::ccEnabled()) {
+            $activity->ccUsers()->sync(
+                User::query()->whereKey($data['copias'] ?? [])->where('is_active', true)->pluck('id')->all()
+            );
+        }
+
         $existing = $activity->deadlines()->get()->keyBy('mes');
         $year = $data['anio'];
 
@@ -876,6 +945,8 @@ class ClosingScheduleController extends Controller
             $input = $data['meses'][$month] ?? [];
             $notApplicable = ! empty($input['no_aplica']);
             $date = ! $notApplicable && filled($input['fecha'] ?? null) ? Carbon::parse($input['fecha'])->startOfDay() : null;
+            $date2 = ! $notApplicable && filled($input['fecha_2'] ?? null) ? Carbon::parse($input['fecha_2'])->startOfDay() : null;
+            [$date, $date2] = $this->normalizeDates($date, $date2);
             $notes = filled($input['observaciones'] ?? null) ? trim($input['observaciones']) : null;
             /** @var ClosingDeadline|null $deadline */
             $deadline = $existing->get($month);
@@ -887,6 +958,7 @@ class ClosingScheduleController extends Controller
 
             $deadline ??= new ClosingDeadline(['id_actividades_cierre' => $activity->id_actividades_cierre, 'mes' => $month]);
             $dateChanged = $deadline->fecha_vencimiento?->toDateString() !== $date?->toDateString();
+            $secondChanged = $deadline->fecha_vencimiento_2?->toDateString() !== $date2?->toDateString();
 
             $deadline->fill([
                 'fecha_vencimiento' => $date?->toDateString(),
@@ -894,14 +966,20 @@ class ClosingScheduleController extends Controller
                 'observaciones' => $notes,
                 'updated_by' => $userId,
             ]);
+            if (ClosingDeadline::secondDateEnabled()) {
+                $deadline->fecha_vencimiento_2 = $date2?->toDateString();
+            }
 
             if ($dateChanged || ! $deadline->exists) {
                 $deadline->es_calculada = false;
                 $deadline->formula_origen = null;
                 $deadline->es_propuesta = false;
-                $outside = ClosingDeadline::isOutsidePeriod($date, $month, $year);
-                $deadline->requiere_revision = $outside && empty($input['validar']);
-                $deadline->nota_revision = $deadline->requiere_revision ? ClosingDeadline::periodNote($date, $month, $year) : null;
+            }
+
+            if ($dateChanged || $secondChanged || ! $deadline->exists) {
+                [$review, $note] = $this->periodReview([$date, $date2], $month, $year);
+                $deadline->requiere_revision = $review && empty($input['validar']);
+                $deadline->nota_revision = $deadline->requiere_revision ? $note : null;
             }
 
             if (! empty($input['validar'])) {
@@ -911,9 +989,48 @@ class ClosingScheduleController extends Controller
             }
 
             $statusId = isset($input['id_estados_cierre']) && $input['id_estados_cierre'] !== '' ? (int) $input['id_estados_cierre'] : null;
+            $existed = $deadline->exists;
+            $previousStatus = $existed ? (int) $deadline->getOriginal('id_estados_cierre') : null;
             $this->applyStatus($deadline, $statusId, $userId);
             $deadline->save();
+            $this->statusNotifier?->record($deadline, $previousStatus, $existed);
         }
+    }
+
+    /**
+     * Fecha principal y segunda fecha del mes: si solo se diligenció la segunda pasa a ser la
+     * principal, y si ambas son iguales se conserva una sola (evita alertas duplicadas).
+     *
+     * @return array{0:?Carbon, 1:?Carbon}
+     */
+    private function normalizeDates(?Carbon $date, ?Carbon $date2): array
+    {
+        if (! ClosingDeadline::secondDateEnabled()) {
+            return [$date, null];
+        }
+
+        if (! $date) {
+            return [$date2, null];
+        }
+
+        return [$date, $date2 && ! $date2->isSameDay($date) ? $date2 : null];
+    }
+
+    /**
+     * Revisión por fecha fuera del período, considerando ambas fechas del mes.
+     *
+     * @param  array<int, ?Carbon>  $dates
+     * @return array{0:bool, 1:?string}
+     */
+    private function periodReview(array $dates, int $month, int $year): array
+    {
+        foreach (array_filter($dates) as $date) {
+            if (ClosingDeadline::isOutsidePeriod($date, $month, $year)) {
+                return [true, ClosingDeadline::periodNote($date, $month, $year)];
+            }
+        }
+
+        return [false, null];
     }
 
     private function nextOrder(ClosingSchedule $schedule, ?string $section): int

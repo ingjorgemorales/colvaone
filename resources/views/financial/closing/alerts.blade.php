@@ -15,9 +15,10 @@
             <i data-lucide="info"></i>
             <span>
                 Las alertas se envían automáticamente todos los días a las 7:00 a. m. (hora Colombia) con el servicio de correo de ColvaOne:
-                un recordatorio {{ $days }} días calendario antes del vencimiento y una alerta el mismo día del vencimiento,
+                <strong>faltan {{ $days }} días</strong>, <strong>falta 1 día</strong> y <strong>vence hoy</strong>,
                 dirigidas a los responsables asignados a cada actividad, a sus correos registrados en el sistema.
-                Cada alerta se envía una sola vez por fecha; si la fecha cambia, las alertas pendientes se recalculan.
+                Cada alerta se envía una sola vez y solo en su día exacto: si ese día ya pasó (por ejemplo, la fecha se registró con poca anticipación), no se envía tarde.
+                Si la fecha cambia, las alertas pendientes se recalculan.
             </span>
         </div>
 
@@ -108,7 +109,7 @@
                                 <td style="min-width: 200px; font-size: 12.5px">
                                     @php $shown = $alert->displayRecipients(); @endphp
                                     @forelse($shown['recipients'] as $recipient)
-                                        <div>{{ $recipient['email'] }} <span class="muted">{{ ($recipient['tipo'] ?? 'para') === 'copia' ? '(copia)' : (! empty($recipient['responsable']) ? '· ' . $recipient['responsable'] : '') }}</span></div>
+                                        <div>{{ $recipient['email'] }} <span class="muted">{{ ! empty($recipient['responsable']) ? '· ' . $recipient['responsable'] : '' }}{{ ($recipient['tipo'] ?? 'para') === 'copia' ? ' (CC)' : '' }}</span></div>
                                     @empty
                                         @if($shown['live'])
                                             <span style="color: #b45309">Sin responsables con correo</span>

@@ -19,6 +19,8 @@ class ClosingDeadlineAlertMail extends Mailable
         public ClosingDeadline $deadline,
         public string $type,
         public int $daysLeft,
+        // Fecha que vence (la principal o la segunda fecha del mes).
+        public ?\Carbon\CarbonInterface $dueOn = null,
     ) {}
 
     public function envelope(): Envelope
@@ -45,7 +47,7 @@ class ClosingDeadlineAlertMail extends Mailable
                 'isDueToday' => $this->type === ClosingAlert::TYPE_DUE,
                 'daysLeft' => $this->daysLeft,
                 'period' => $this->deadline->monthName() . ' ' . $activity->schedule->anio,
-                'dueDate' => ClosingDeadline::spanishDate($this->deadline->fecha_vencimiento),
+                'dueDate' => ClosingDeadline::spanishDate($this->dueOn ?? $this->deadline->fecha_vencimiento),
                 'url' => route('financial.closing.index', ['anio' => $activity->schedule->anio, 'search' => Str::limit($activity->concepto, 60, '')]),
             ],
         );

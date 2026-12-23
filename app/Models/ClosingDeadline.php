@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Vencimiento de una actividad para un período contable (mes de la columna).
@@ -44,6 +45,7 @@ class ClosingDeadline extends BaseModel
         'id_actividades_cierre',
         'mes',
         'fecha_vencimiento',
+        'fecha_vencimiento_2',
         'no_aplica',
         'id_estados_cierre',
         'es_calculada',
@@ -62,6 +64,7 @@ class ClosingDeadline extends BaseModel
         return [
             'mes' => 'integer',
             'fecha_vencimiento' => 'date',
+            'fecha_vencimiento_2' => 'date',
             'no_aplica' => 'boolean',
             'es_calculada' => 'boolean',
             'requiere_revision' => 'boolean',
@@ -70,15 +73,36 @@ class ClosingDeadline extends BaseModel
         ];
     }
 
+    private static ?bool $secondDateColumn = null;
+
     protected static function booted(): void
     {
         static::creating(function (self $deadline): void {
             $deadline->id_estados_cierre ??= ClosingStatus::pendingId();
         });
 
+        // Segunda fecha: solo con fecha principal; si es igual a la principal se descarta (sin alertas duplicadas).
+        static::saving(function (self $deadline): void {
+            if (! self::secondDateEnabled()) {
+                return;
+            }
+
+            $second = $deadline->fecha_vencimiento_2;
+
+            if ($deadline->no_aplica) {
+                $deadline->fecha_vencimiento_2 = null;
+            } elseif (! $deadline->fecha_vencimiento && $second) {
+                // Solo se diligenció la segunda: pasa a ser la principal.
+                $deadline->fecha_vencimiento = $second;
+                $deadline->fecha_vencimiento_2 = null;
+            } elseif ($second && $deadline->fecha_vencimiento->isSameDay($second)) {
+                $deadline->fecha_vencimiento_2 = null;
+            }
+        });
+
         // Cada cambio de fecha, estado o "no aplica" recalcula las alertas pendientes.
         static::saved(function (self $deadline): void {
-            if ($deadline->wasRecentlyCreated || $deadline->wasChanged(['fecha_vencimiento', 'no_aplica', 'id_estados_cierre', 'es_propuesta'])) {
+            if ($deadline->wasRecentlyCreated || $deadline->wasChanged(['fecha_vencimiento', 'fecha_vencimiento_2', 'no_aplica', 'id_estados_cierre', 'es_propuesta'])) {
                 app(ClosingAlertScheduler::class)->syncDeadline($deadline);
             }
         });
@@ -127,6 +151,32 @@ class ClosingDeadline extends BaseModel
         return (bool) $this->currentStatus()?->isClosed();
     }
 
+    /** La columna de la segunda fecha existe (evita errores si la migración aún no se ha ejecutado). */
+    public static function secondDateEnabled(): bool
+    {
+        return self::$secondDateColumn ??= Schema::hasColumn('vencimientos_cierre', 'fecha_vencimiento_2');
+    }
+
+    /**
+     * Fechas de vencimiento del mes: la principal y, si existe, la segunda (distinta), en orden.
+     *
+     * @return array<int, Carbon>
+     */
+    public function dueDates(): array
+    {
+        $dates = [];
+
+        foreach ([$this->fecha_vencimiento, $this->fecha_vencimiento_2] as $date) {
+            if ($date && ! collect($dates)->contains(fn (Carbon $d) => $d->isSameDay($date))) {
+                $dates[] = $date->copy()->startOfDay();
+            }
+        }
+
+        usort($dates, fn (Carbon $a, Carbon $b) => $a <=> $b);
+
+        return $dates;
+    }
+
     /** Indica si este vencimiento debe generar alertas por correo. */
     public function isAlertable(): bool
     {
@@ -169,7 +219,8 @@ class ClosingDeadline extends BaseModel
         }
 
         $today = Carbon::instance(($today ?? today())->toDateTime())->startOfDay();
-        $date = $this->fecha_vencimiento->copy()->startOfDay();
+        // Con dos fechas manda la próxima pendiente; si ambas pasaron, está vencido.
+        $date = collect($this->dueDates())->first(fn (Carbon $d) => $d->gte($today)) ?? $this->fecha_vencimiento->copy()->startOfDay();
 
         if ($date->lt($today)) {
             return $result('vencido', ClosingStatus::byKey(ClosingStatus::OVERDUE)?->nombre ?? 'Vencido');

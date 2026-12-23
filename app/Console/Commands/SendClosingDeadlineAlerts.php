@@ -12,7 +12,7 @@ class SendClosingDeadlineAlerts extends Command
         {--fecha= : Fecha a evaluar (AAAA-MM-DD). Por defecto, hoy.}
         {--dry-run : Muestra cuántas alertas se enviarían sin enviar correos.}';
 
-    protected $description = 'Envía las alertas por correo del cronograma de cierre contable (días antes y el día del vencimiento).';
+    protected $description = 'Envía las alertas por correo del cronograma de cierre contable (faltan 5 días, falta 1 día y vence hoy).';
 
     public function handle(ClosingAlertService $service): int
     {

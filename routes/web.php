@@ -152,7 +152,8 @@ Route::middleware('auth')->group(function (): void {
     });
 
     Route::prefix('financiera/cronograma-cierre')->name('financial.closing.')->group(function (): void {
-        Route::get('/', [ClosingScheduleController::class, 'index'])->name('index')->middleware('permission:closing.view_own,closing.view_all');
+        // Acceso con permiso de ver (propias o todas) o estando en copia de alguna actividad: se valida en el controlador.
+        Route::get('/', [ClosingScheduleController::class, 'index'])->name('index');
         Route::get('/exportar', [ClosingScheduleController::class, 'export'])->name('export')->middleware('permission:closing.export');
         Route::get('/actividades/crear', [ClosingScheduleController::class, 'create'])->name('create')->middleware('permission:closing.create');
         Route::post('/actividades', [ClosingScheduleController::class, 'store'])->name('store')->middleware('permission:closing.create');

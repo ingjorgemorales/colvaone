@@ -2,7 +2,7 @@
     $navUser = auth()->user();
     $yearParam = isset($schedule) && $schedule ? ['anio' => $schedule->anio] : [];
     $navTabs = [
-        ['route' => 'financial.closing.index', 'active' => 'financial.closing.index', 'label' => 'Cronograma', 'icon' => 'calendar-range', 'permission' => \App\Models\ClosingActivity::VIEW_PERMISSIONS, 'params' => $yearParam],
+        ['route' => 'financial.closing.index', 'active' => 'financial.closing.index', 'label' => 'Cronograma', 'icon' => 'calendar-range', 'permission' => \App\Models\ClosingActivity::VIEW_PERMISSIONS, 'gate' => 'closing.cc-access', 'params' => $yearParam],
         ['route' => 'financial.closing.alerts', 'active' => 'financial.closing.alerts', 'label' => 'Historial de alertas', 'icon' => 'mail-check', 'permission' => 'closing.alerts', 'params' => []],
         ['route' => 'financial.closing.settings.index', 'active' => 'financial.closing.settings.*', 'label' => 'Ajustes', 'icon' => 'settings', 'permission' => 'closing.settings', 'params' => []],
     ];
@@ -11,7 +11,7 @@
 <div class="closing-nav">
     <nav class="closing-tabs" aria-label="Cronograma de cierre">
         @foreach($navTabs as $navTab)
-            @if($navUser->hasAnyPermission((array) $navTab['permission']))
+            @if($navUser->hasAnyPermission((array) $navTab['permission']) || (! empty($navTab['gate']) && \Illuminate\Support\Facades\Gate::allows($navTab['gate'])))
                 <a href="{{ route($navTab['route'], $navTab['params']) }}" class="closing-tab {{ request()->routeIs($navTab['active']) ? 'active' : '' }}">
                     <i data-lucide="{{ $navTab['icon'] }}"></i>
                     <span>{{ $navTab['label'] }}</span>

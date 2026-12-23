@@ -25,7 +25,7 @@
                                 @if($isDueToday)
                                     Hoy <strong>{{ $dueDate }}</strong> vence la entrega de esta actividad del cronograma de cierre.
                                 @else
-                                    Faltan <strong>{{ $daysLeft }} {{ $daysLeft === 1 ? 'día' : 'días' }}</strong> para el vencimiento de esta actividad del cronograma de cierre.
+                                    {{ $daysLeft === 1 ? 'Falta' : 'Faltan' }} <strong>{{ $daysLeft }} {{ $daysLeft === 1 ? 'día' : 'días' }}</strong> para el vencimiento de esta actividad del cronograma de cierre.
                                 @endif
                                 Por favor gestiona la entrega a tiempo.
                             </p>

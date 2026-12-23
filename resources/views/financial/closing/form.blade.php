@@ -16,6 +16,7 @@
         'activity' => $activity,
         'deadlines' => $deadlines,
         'selectedUsers' => $selectedUsers,
+        'selectedCc' => $selectedCc,
         'keptResponsibles' => $keptResponsibles,
         'multiple' => ! $isEdit,
     ];
@@ -48,6 +49,16 @@
         .month-card h4 { margin: 0; font-size: 13px; font-weight: 800; color: #123f6e; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
         .month-card .form-input, .month-card .form-select { padding: 8px 10px; font-size: 13px; }
         .month-card.review { border-color: #facc15; background: #fefce8; }
+        .second-date { display: grid; gap: 4px; }
+        .second-date-label { font-size: 11.5px; font-weight: 700; color: #475569; }
+        .second-date-row { display: flex; gap: 6px; align-items: center; }
+        .second-date-row .form-input { flex: 1; min-width: 0; }
+        .add-date-btn {
+            display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 4px 10px; border-radius: 999px;
+            border: 1px dashed #9bb8db; background: #fff; color: #123f6e; font-size: 12px; font-weight: 700; cursor: pointer;
+        }
+        .add-date-btn:hover, .add-date-btn:focus-visible { background: #eef4fb; border-color: #123f6e; }
+        .add-date-btn svg { width: 12px; height: 12px; }
         .section-picker > div { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
         .section-picker .form-select, .section-picker .form-input { flex: 1 1 280px; }
         .section-picker .btn-pill-secondary { white-space: nowrap; }
@@ -149,6 +160,7 @@
                         'activity' => new \App\Models\ClosingActivity(),
                         'deadlines' => [],
                         'selectedUsers' => [],
+                        'selectedCc' => [],
                         'keptResponsibles' => collect(),
                         'multiple' => true,
                         'prefix' => 'conceptos[__IDX__]',
@@ -169,7 +181,8 @@
     <script>
         function filterResponsibles(input) {
             const value = input.value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-            input.closest('[data-concept]').querySelectorAll('.resp-box label[data-name]').forEach((label) => {
+            // Filtra solo la lista que acompaña al buscador (responsables o copia).
+            input.parentElement.querySelectorAll('.resp-box label[data-name]').forEach((label) => {
                 label.style.display = !value || label.dataset.name.includes(value) || label.querySelector('input').checked ? '' : 'none';
             });
         }
@@ -180,7 +193,32 @@
             // N/A deshabilita la fecha del mes (también en los conceptos agregados después).
             form.addEventListener('change', (event) => {
                 if (!event.target.matches('[data-na]')) return;
-                event.target.closest('[data-month-card]').querySelector('[data-date]').disabled = event.target.checked;
+                const card = event.target.closest('[data-month-card]');
+                card.querySelector('[data-date]').disabled = event.target.checked;
+                // N/A: sin segunda fecha.
+                const second = card.querySelector('[data-second-date]');
+                const add = card.querySelector('[data-add-date]');
+                if (second) {
+                    const input = second.querySelector('[data-date-2]');
+                    if (event.target.checked) { input.value = ''; input.disabled = true; second.hidden = true; }
+                    add.hidden = event.target.checked || !second.hidden;
+                }
+            });
+
+            // "+ Agregar otra fecha" / quitar la segunda fecha (la principal no cambia).
+            form.addEventListener('click', (event) => {
+                const addButton = event.target.closest('[data-add-date]');
+                const removeButton = event.target.closest('[data-remove-date]');
+                if (!addButton && !removeButton) return;
+                const card = event.target.closest('[data-month-card]');
+                const second = card.querySelector('[data-second-date]');
+                const input = second.querySelector('[data-date-2]');
+                const add = card.querySelector('[data-add-date]');
+                if (addButton) {
+                    second.hidden = false; input.disabled = false; add.hidden = true; input.focus();
+                } else {
+                    input.value = ''; input.disabled = true; second.hidden = true; add.hidden = false; add.focus();
+                }
             });
 
             // Sección: lista de existentes o nueva.

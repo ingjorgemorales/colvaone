@@ -9,6 +9,7 @@ use App\Models\ClosingSchedule;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -23,6 +24,15 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  */
 class ClosingScheduleExcelService
 {
+    /** Línea de comentario con la segunda fecha que usaban archivos exportados antes (la importación aún la reconoce). */
+    public const SECOND_DATE_PREFIX = 'Segunda fecha:';
+
+    /** Formato de cada fecha cuando el mes tiene dos (una por línea dentro de la celda). */
+    public const SHORT_DATE_FORMAT = 'd/m/Y';
+
+    /** Alto en puntos de una línea de texto (Calibri 11). */
+    private const LINE_HEIGHT = 15;
+
     private const DATE_FORMAT = '[$-240A]dddd, d "de" mmmm "de" yyyy';
     private const HEADER_FILL = '9BC2E6';
     private const SECTION_FILL = 'DDEBF7';
@@ -197,6 +207,7 @@ class ClosingScheduleExcelService
         }
 
         $deadlines = $activity->deadlinesByMonth();
+        $hasTwoDates = false;
 
         foreach (ClosingDeadline::MONTHS as $month => $name) {
             $coordinate = Coordinate::stringFromColumnIndex($month + 3) . $row;
@@ -213,6 +224,13 @@ class ClosingScheduleExcelService
             if ($deadline->no_aplica) {
                 $sheet->setCellValue($coordinate, 'N/A');
                 $style->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB(self::NOT_APPLICABLE_FILL);
+            } elseif ($deadline->fecha_vencimiento && $deadline->fecha_vencimiento_2) {
+                // Dos fechas: visibles en la misma celda, una debajo de la otra.
+                $sheet->setCellValueExplicit($coordinate, collect($deadline->dueDates())
+                    ->map(fn ($date) => $date->format(self::SHORT_DATE_FORMAT))
+                    ->implode("\n"), DataType::TYPE_STRING);
+                $style->getAlignment()->setWrapText(true)->setVertical(Alignment::VERTICAL_TOP);
+                $hasTwoDates = true;
             } elseif ($deadline->fecha_vencimiento) {
                 $sheet->setCellValue($coordinate, ExcelDate::PHPToExcel($deadline->fecha_vencimiento->copy()->startOfDay()));
                 $style->getNumberFormat()->setFormatCode(self::DATE_FORMAT);
@@ -243,6 +261,31 @@ class ClosingScheduleExcelService
                 $sheet->setCellValue(Coordinate::stringFromColumnIndex(16 + $i) . $row, $value);
             }
         }
+
+        if ($hasTwoDates) {
+            $this->fitRowHeight($sheet, $row, 2);
+        }
+    }
+
+    /**
+     * Alto suficiente para $minLines líneas sin recortar el texto ajustado de Área, Responsable y Concepto.
+     * (Un alto fijo anula el autoajuste de Excel, por eso se calcula también para esas columnas.)
+     */
+    private function fitRowHeight(Worksheet $sheet, int $row, int $minLines): void
+    {
+        $lines = $minLines;
+
+        foreach (['A', 'B', 'C'] as $column) {
+            $text = (string) $sheet->getCell("{$column}{$row}")->getValue();
+            $perLine = max(1, (int) floor($sheet->getColumnDimension($column)->getWidth() * 1.1));
+            $needed = 0;
+            foreach (preg_split('/\R/u', $text) as $line) {
+                $needed += max(1, (int) ceil(mb_strlen($line) / $perLine));
+            }
+            $lines = max($lines, $needed);
+        }
+
+        $sheet->getRowDimension($row)->setRowHeight($lines * self::LINE_HEIGHT + 2);
     }
 
     private function writeInfoSheet(Spreadsheet $spreadsheet, ClosingSchedule $schedule, int $count, array $filterLabels, ?User $user): void
