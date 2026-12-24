@@ -28,6 +28,8 @@ class TaskAssignedMail extends Mailable
 
     public function content(): Content
     {
+        $this->task->loadMissing('project');
+
         return new Content(
             html: 'emails.task-assigned',
             with: [

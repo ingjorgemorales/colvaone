@@ -48,6 +48,8 @@
                                         <p style="font-size:12px;color:#94a3b8;margin:0 0 4px;text-transform:uppercase;letter-spacing:0.5px;font-weight:600">Tarea</p>
                                         <p style="font-size:16px;font-weight:700;color:#123f6e;margin:0 0 16px">{{ $task->title }}</p>
 
+                                        @include('emails.partials.task-project')
+
                                         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                                             <tr>
                                                 <td width="50%" style="padding:8px 0;vertical-align:top">

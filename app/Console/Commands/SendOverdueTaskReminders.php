@@ -22,7 +22,7 @@ class SendOverdueTaskReminders extends Command
         $sent = 0;
 
         Task::query()
-            ->with(['assignees', 'creator', 'group'])
+            ->with(['assignees', 'creator', 'group', 'project'])
             ->whereDate('end_date', '<', today())
             ->whereNotIn('status', Task::LOCKED_STATUSES)
             ->chunkById(100, function ($tasks) use ($now, $cutoff, &$sent): void {

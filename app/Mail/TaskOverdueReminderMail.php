@@ -30,6 +30,8 @@ class TaskOverdueReminderMail extends Mailable
 
     public function content(): Content
     {
+        $this->task->loadMissing('project');
+
         return new Content(
             html: 'emails.task-overdue-reminder',
             with: [
