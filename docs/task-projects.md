@@ -4,6 +4,8 @@
 
 La entrada de Tareas es el Resumen, con tarjetas de proyectos, actividades, estados, avance, retrasos y vencimientos. Los accesos Actividades, Calendario y Proyectos conservan las vistas de gestion. Cada actividad nueva o editada requiere un proyecto. El proyecto determina su grupo y area; se puede asignar a varios integrantes activos de ese grupo.
 
+Las tarjetas son enlaces: Proyectos abre el listado de proyectos; Actividades abre las tareas coincidentes; Avance promedio abre las actividades no canceladas ni archivadas; Retrasadas abre las pendientes fuera de plazo. La tarjeta Finalizadas, disponible sin acceso a proyectos, incluye finalizadas y completadas. Los enlaces conservan proyecto, grupo, persona, periodo y estados seleccionados. Las tarjetas de estado abren el listado correspondiente con ese estado, y toda la superficie de una tarjeta de proyecto abre sus actividades. Su boton de calendario conserva una accion independiente.
+
 Las fechas pueden ser historicas. La fecha final no puede ser anterior a la inicial. Las fechas del proyecto son de referencia: editarlas no desplaza automaticamente sus actividades.
 
 El calendario ofrece mes, semana, dia y agenda. Guarda en el navegador la vista, el primer dia de semana y los fines de semana. Permite filtrar por proyecto y buscar una persona asignada. La visibilidad respeta los permisos de tareas propias, de grupos administrados o de todas las tareas.

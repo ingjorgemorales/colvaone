@@ -11,6 +11,12 @@ use Illuminate\Validation\Rule;
 
 class TaskDashboardService
 {
+    public const ACTIVITY_SCOPES = [
+        'completed' => 'Finalizadas / completadas',
+        'measurable' => 'Incluidas en el avance',
+        'overdue' => 'Retrasadas',
+    ];
+
     public function filters(Request $request): array
     {
         return array_filter($request->validate([
@@ -19,6 +25,7 @@ class TaskDashboardService
             'project_id' => 'nullable|integer|min:1', 'group_id' => 'nullable|integer|min:1',
             'assignee' => 'nullable|string|max:150',
             'activity_status' => ['nullable', Rule::in([...array_keys(Task::STATUSES), 'retrasada'])],
+            'activity_scope' => ['nullable', Rule::in(array_keys(self::ACTIVITY_SCOPES))],
             'project_status' => ['nullable', Rule::in(array_keys(Project::STATUSES))],
         ]), fn ($value) => $value !== null && $value !== '');
     }
@@ -39,6 +46,13 @@ class TaskDashboardService
         } elseif (isset($filters['activity_status'])) {
             $query->where('tasks.status', $filters['activity_status']);
         }
+        if (($filters['activity_scope'] ?? '') === 'completed') {
+            $query->whereIn('tasks.status', ['finalizada', 'completada']);
+        } elseif (($filters['activity_scope'] ?? '') === 'measurable') {
+            $query->whereNotIn('tasks.status', ['cancelada', 'archivada']);
+        } elseif (($filters['activity_scope'] ?? '') === 'overdue') {
+            $this->overdue($query);
+        }
         if (!empty($filters['assignee'])) {
             $terms = preg_split('/\s+/u', trim($filters['assignee']), -1, PREG_SPLIT_NO_EMPTY);
             $query->whereHas('assignees', function ($members) use ($terms) {
@@ -58,7 +72,7 @@ class TaskDashboardService
         if (isset($filters['group_id'])) $query->where('group_id', $filters['group_id']);
         if (isset($filters['project_status'])) $query->where('status', $filters['project_status']);
         $matchingTasks = $this->tasks($user, $filters)->select('tasks.project_id');
-        if (!empty($filters['assignee']) || isset($filters['activity_status'])) {
+        if (!empty($filters['assignee']) || isset($filters['activity_status']) || isset($filters['activity_scope'])) {
             $query->whereIn('projects.id', $matchingTasks);
         } elseif (isset($filters['date_from']) || isset($filters['date_to'])) {
             $query->where(function ($range) use ($filters, $matchingTasks) {
@@ -121,6 +135,7 @@ class TaskDashboardService
         if (isset($filters['date_to'])) $labels[] = 'Hasta: '.$filters['date_to'];
         if (isset($filters['assignee'])) $labels[] = 'Persona: '.$filters['assignee'];
         if (isset($filters['activity_status'])) $labels[] = 'Actividad: '.(Task::STATUSES[$filters['activity_status']]['label'] ?? 'Retrasada');
+        if (isset($filters['activity_scope'])) $labels[] = 'Actividades: '.self::ACTIVITY_SCOPES[$filters['activity_scope']];
         if (isset($filters['project_status'])) $labels[] = 'Proyecto: '.Project::STATUSES[$filters['project_status']];
         if (isset($filters['project_id'])) {
             $name = Project::visibleFor($user)

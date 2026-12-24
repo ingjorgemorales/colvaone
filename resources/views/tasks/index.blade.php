@@ -35,6 +35,7 @@
             <input type="date" name="date_from" value="{{ request('date_from') }}" class="input-field tasks-filter-field" aria-label="Desde">
             <input type="date" name="date_to" value="{{ request('date_to') }}" class="input-field tasks-filter-field" aria-label="Hasta">
             @if(request()->filled('project_status'))<input type="hidden" name="project_status" value="{{ request('project_status') }}">@endif
+            <select name="activity_scope" aria-label="Tipo de actividades" class="input-field tasks-filter-field"><option value="">Todas las actividades</option>@foreach(\App\Services\TaskDashboardService::ACTIVITY_SCOPES as $value => $label)<option value="{{ $value }}" @selected(request('activity_scope') === $value)>{{ $label }}</option>@endforeach</select>
             <select name="project_id" aria-label="Proyecto" class="input-field tasks-filter-field"><option value="">Todos los proyectos</option>@foreach($projects as $project)<option value="{{ $project->id }}" @selected(request('project_id') == $project->id)>{{ $project->name }}</option>@endforeach</select>
             <input class="tasks-filter-field" type="text" name="search" value="{{ request('search') }}" placeholder="Buscar tarea..." style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;outline:none">
             <select class="tasks-filter-field" name="group_id" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;color:#475569;outline:none;cursor:pointer">
@@ -43,14 +44,10 @@
                     <option value="{{ $g->id }}" {{ request('group_id')==$g->id?'selected':'' }}>{{ $g->name }}</option>
                 @endforeach
             </select>
-            <select class="tasks-filter-field" name="status" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;color:#475569;outline:none;cursor:pointer">
+            <select class="tasks-filter-field" name="status" aria-label="Estado de actividad" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;color:#475569;outline:none;cursor:pointer">
                 <option value="">Todos los estados</option>
-                <option value="asignada" {{ request('status')=='asignada'?'selected':'' }}>Asignada</option>
-                <option value="en_progreso" {{ request('status')=='en_progreso'?'selected':'' }}>En progreso</option>
+                @foreach(\App\Models\Task::STATUSES as $value => $state)<option value="{{ $value }}" @selected(request('status', request('activity_status')) === $value)>{{ $state['label'] }}</option>@endforeach
                 <option value="retrasada" {{ request('status')=='retrasada'?'selected':'' }}>Retrasadas</option>
-                <option value="finalizada" {{ request('status')=='finalizada'?'selected':'' }}>Finalizada</option>
-                <option value="cancelada" {{ request('status')=='cancelada'?'selected':'' }}>Cancelada</option>
-                <option value="archivada" {{ request('status')=='archivada'?'selected':'' }}>Archivada</option>
             </select>
             <select class="tasks-filter-field" name="priority" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;color:#475569;outline:none;cursor:pointer">
                 <option value="">Todas las prioridades</option>
@@ -66,7 +63,7 @@
             <button type="submit" class="btn-secondary" style="padding:9px 16px;font-size:13px">
                 <i data-lucide="search" style="width:14px;height:14px"></i> Buscar
             </button>
-            @if(request()->hasAny(['search','status','priority','group_id','assignee','project_id','date_from','date_to','project_status','include_archived']))
+            @if(request()->hasAny(['search','status','priority','group_id','assignee','project_id','date_from','date_to','project_status','include_archived','activity_scope']))
                 <a href="{{ route('tasks.list') }}" class="btn-secondary" style="padding:9px 16px;font-size:13px;color:#dc2626">
                     <i data-lucide="x" style="width:14px;height:14px"></i> Limpiar
                 </a>
@@ -82,6 +79,8 @@
     @if(session('success'))
         <div style="margin-bottom:16px;padding:12px 16px;border-radius:10px;font-size:13px;color:#065f46;background:rgba(5,150,105,0.08);border:1px solid rgba(5,150,105,0.15)">{{ session('success') }}</div>
     @endif
+
+    @if($filterLabels)<div aria-label="Filtros activos" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 0 16px;font-size:12px;color:#475569">@foreach($filterLabels as $label)<span>{{ $label }}</span>@endforeach</div>@endif
 
     <div class="tasks-table-wrap" style="overflow-x:auto">
         <table class="tasks-table" style="width:100%;border-collapse:separate;border-spacing:0;font-size:13px">

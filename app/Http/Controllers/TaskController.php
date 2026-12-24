@@ -9,6 +9,7 @@ use App\Models\TaskAttachment;
 use App\Models\User;
 use App\Services\AuthEventService;
 use App\Services\TaskNotificationService;
+use App\Services\TaskDashboardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,18 +21,19 @@ class TaskController extends Controller
     public function __construct(
         protected AuthEventService $events
     ) {}
-    public function index(Request $request)
+    public function index(Request $request, TaskDashboardService $dashboard)
     {
         $request->validate([
-            'date_from' => 'nullable|date_format:Y-m-d',
-            'date_to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('date_from') ? ['after_or_equal:date_from'] : [])],
-            'project_status' => ['nullable', Rule::in(array_keys(Project::STATUSES))],
+            'status' => ['nullable', Rule::in([...array_keys(Task::STATUSES), 'retrasada'])],
+            'search' => 'nullable|string|max:255', 'priority' => 'nullable|in:baja,media,alta,urgente',
         ]);
-        $query = Task::with(['creator', 'assignees', 'group', 'project']);
-
         $user = $request->user();
-
-        $query->visibleFor($user);
+        $filters = $dashboard->filters($request);
+        if ($request->has('status')) {
+            unset($filters['activity_status']);
+            if ($request->filled('status')) $filters['activity_status'] = $request->status;
+        }
+        $query = $dashboard->tasks($user, $filters)->with(['creator', 'assignees', 'group', 'project']);
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -41,14 +43,7 @@ class TaskController extends Controller
             });
         }
 
-        if ($request->filled('status')) {
-            if ($request->status === 'retrasada') {
-                $query->whereDate('end_date', '<', today())
-                    ->whereNotIn('status', Task::LOCKED_STATUSES);
-            } else {
-                $query->where('status', $request->status);
-            }
-        } elseif (!$request->boolean('include_archived')) {
+        if (!isset($filters['activity_status']) && !$request->boolean('include_archived')) {
             $query->where('status', '!=', 'archivada');
         }
 
@@ -56,30 +51,7 @@ class TaskController extends Controller
             $query->where('priority', $request->priority);
         }
 
-        if ($request->filled('assignee')) {
-            $assigneeSearch = trim($request->input('assignee'));
-            $query->whereHas('assignees', function ($q) use ($assigneeSearch) {
-                $q->where(function ($userQuery) use ($assigneeSearch) {
-                    $userQuery->where('users.name', 'like', "%{$assigneeSearch}%")
-                        ->orWhere('users.last_name', 'like', "%{$assigneeSearch}%")
-                        ->orWhereRaw("CONCAT(users.name, ' ', COALESCE(users.last_name, '')) LIKE ?", ["%{$assigneeSearch}%"]);
-                });
-            });
-        }
-
-        if ($request->filled('group_id')) {
-            $query->where('group_id', $request->group_id);
-        }
-
-        if ($request->filled('project_id')) {
-            $query->where('project_id', $request->project_id);
-        }
-
-        if ($request->filled('date_from')) $query->whereDate('end_date', '>=', $request->date_from);
-        if ($request->filled('date_to')) $query->whereDate('start_date', '<=', $request->date_to);
-        if ($request->filled('project_status')) $query->whereHas('project', fn ($q) => $q->where('status', $request->project_status));
-
-        $query->orderBy('end_date', 'asc');
+        $query->orderBy('end_date', 'asc')->orderBy('id');
 
         $tasks = $query->paginate(15)->withQueryString();
 
@@ -91,7 +63,8 @@ class TaskController extends Controller
             ->get(['id', 'name', 'last_name']);
 
         $projects = Project::visibleFor($user)->orderBy('name')->get();
-        return view('tasks.index', compact('tasks', 'groups', 'assignees', 'projects'));
+        $filterLabels = $dashboard->filterLabels($user, $filters);
+        return view('tasks.index', compact('tasks', 'groups', 'assignees', 'projects', 'filterLabels'));
     }
 
     public function create()

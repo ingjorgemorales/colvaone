@@ -186,4 +186,118 @@ class TaskDashboardTest extends TestCase
         $this->actingAs($user)->get(route('tasks.index'))->assertOk()->assertSee('No hay proyectos para estos filtros.');
         foreach (['pdf', 'xlsx'] as $format) $this->get(route('tasks.report', compact('format')))->assertOk();
     }
+
+    private function links(string $html, string $xpath): array
+    {
+        $document = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        try { $document->loadHTML('<?xml encoding="UTF-8">'.$html); }
+        finally { libxml_clear_errors(); libxml_use_internal_errors($previous); }
+        $nodes = (new \DOMXPath($document))->query($xpath);
+        return array_map(fn ($node) => $node->getAttribute('href'), iterator_to_array($nodes));
+    }
+
+    private function cardLink(string $html, string $card): string
+    {
+        $links = $this->links($html, '//a[@data-card="'.$card.'"]');
+        $this->assertCount(1, $links);
+        return $links[0];
+    }
+
+    public function test_kpi_cards_open_the_exact_filtered_records_in_the_destination_lists(): void
+    {
+        $f = $this->scopedFixture();
+        $f['reader']->update(['name' => 'Lucia', 'last_name' => 'Pardo']);
+        $completed = $this->activity($f['owner'], $f['project'], $f['reader'], ['status' => 'completada', 'progress' => 100]);
+        $finalized = $this->activity($f['owner'], $f['project'], $f['reader'], ['status' => 'finalizada', 'progress' => 100]);
+        $cancelled = $this->activity($f['owner'], $f['project'], $f['reader'], ['status' => 'cancelada', 'progress' => 0]);
+        $archived = $this->activity($f['owner'], $f['project'], $f['reader'], ['status' => 'archivada', 'progress' => 100]);
+        $outside = $this->project($f['owner'], $this->group($f['other']));
+        $this->activity($f['owner'], $outside, $f['reader']);
+        $filters = ['project_id' => $f['project']->id, 'group_id' => $f['group']->id,
+            'assignee' => 'Lucia Pardo', 'date_from' => '2020-02-01', 'date_to' => '2020-02-04', 'project_status' => 'en_progreso'];
+        $dashboard = $this->actingAs($f['reader'])->get(route('tasks.index', $filters))->assertOk()
+            ->assertViewHas('summary', fn ($s) => $s['total_activities'] === 5 && $s['overdue'] === 1 && $s['average_progress'] === 80.0);
+        $html = $dashboard->getContent();
+        $expected = [
+            'activities' => [$f['mine']->id, $completed->id, $finalized->id, $cancelled->id, $archived->id],
+            'progress' => [$f['mine']->id, $completed->id, $finalized->id],
+            'overdue' => [$f['mine']->id],
+        ];
+        foreach ($expected as $card => $ids) {
+            $url = $this->cardLink($html, $card);
+            parse_str(parse_url($url, PHP_URL_QUERY), $query);
+            foreach ($filters as $key => $value) $this->assertSame((string) $value, (string) $query[$key]);
+            $response = $this->get($url)->assertOk()->assertViewIs('tasks.index');
+            $this->assertEqualsCanonicalizing($ids, $response->viewData('tasks')->modelKeys());
+        }
+        $projects = $this->get($this->cardLink($html, 'projects'))->assertOk()->assertViewIs('tasks.projects.index')->viewData('projects');
+        $this->assertSame([$f['project']->id], $projects->modelKeys());
+        $this->assertSame(5, (int) $projects->first()->tasks_count);
+        $projectCardLink = $this->links($html, '//a[contains(@class,"dash-project-primary")]')[0];
+        $this->get($projectCardLink)->assertOk()->assertViewHas('tasks', fn ($tasks) => $tasks->total() === 5);
+    }
+
+    public function test_completed_card_includes_both_completed_statuses_without_extra_permissions(): void
+    {
+        $f = $this->scopedFixture();
+        $f['reader']->roleObject->update(['permissions' => ['group_tasks.view']]);
+        $completed = $this->activity($f['owner'], $f['project'], $f['reader'], ['status' => 'completada']);
+        $finalized = $this->activity($f['owner'], $f['project'], $f['reader'], ['status' => 'finalizada']);
+        $html = $this->actingAs($f['reader'])->get(route('tasks.index'))->assertOk()->getContent();
+        $response = $this->get($this->cardLink($html, 'completed'))->assertOk();
+        $this->assertEqualsCanonicalizing([$completed->id, $finalized->id], $response->viewData('tasks')->modelKeys());
+        $this->get(route('tasks.projects.index'))->assertForbidden();
+    }
+
+    public function test_zero_kpi_results_stay_empty_when_combined_with_an_existing_status_filter(): void
+    {
+        $f = $this->scopedFixture();
+        $this->activity($f['owner'], $f['project'], $f['reader'], ['status' => 'cancelada']);
+        $html = $this->actingAs($f['reader'])->get(route('tasks.index', ['activity_status' => 'cancelada']))->assertOk()->getContent();
+        foreach (['overdue', 'progress'] as $card) {
+            $this->get($this->cardLink($html, $card))->assertOk()->assertViewHas('tasks', fn ($tasks) => $tasks->isEmpty());
+        }
+    }
+
+    public function test_each_state_card_opens_its_own_state_and_never_foreign_assignments(): void
+    {
+        $f = $this->scopedFixture();
+        foreach (array_keys(Task::STATUSES) as $status) $this->activity($f['owner'], $f['project'], $f['reader'], compact('status'));
+        foreach (array_keys(Project::STATUSES) as $status) {
+            $project = $this->project($f['owner'], $f['group'], compact('status'));
+            $this->activity($f['owner'], $project, $f['reader']);
+        }
+        $html = $this->actingAs($f['reader'])->get(route('tasks.index'))->assertOk()->getContent();
+        $links = $this->links($html, '//div[contains(@class,"dash-activity-states")]/a');
+        $this->assertCount(10, $links);
+        foreach ($links as $url) {
+            parse_str(parse_url($url, PHP_URL_QUERY), $query);
+            $tasks = $this->get($url)->assertOk()->viewData('tasks');
+            $expected = Task::visibleFor($f['reader'])->where('status', $query['status'])->pluck('id')->all();
+            $this->assertEqualsCanonicalizing($expected, $tasks->modelKeys());
+        }
+        $links = $this->links($html, '//div[contains(@class,"dash-project-states")]/a');
+        $this->assertCount(5, $links);
+        foreach ($links as $url) {
+            parse_str(parse_url($url, PHP_URL_QUERY), $query);
+            $projects = $this->get($url)->assertOk()->viewData('projects');
+            $expected = Project::visibleFor($f['reader'])->where('status', $query['status'])->pluck('id')->all();
+            $this->assertEqualsCanonicalizing($expected, $projects->modelKeys());
+        }
+    }
+
+    public function test_project_list_preserves_activity_and_period_filters_when_submitted_again(): void
+    {
+        $f = $this->scopedFixture();
+        $filters = ['assignee' => trim($f['reader']->name.' '.$f['reader']->last_name),
+            'activity_status' => 'asignada', 'date_from' => '2020-02-01', 'date_to' => '2020-02-04'];
+        $response = $this->actingAs($f['reader'])->get(route('tasks.projects.index', $filters + ['status' => 'en_progreso']))->assertOk();
+        $this->assertEquals($filters, $response->viewData('contextFilters'));
+        $this->assertSame([$f['project']->id], $response->viewData('projects')->modelKeys());
+        $this->assertSame(1, (int) $response->viewData('projects')->first()->tasks_count);
+        $this->get(route('tasks.projects.index', $response->viewData('contextFilters') + ['status' => '', 'search' => 'compartido']))
+            ->assertOk()->assertViewHas('projects', fn ($projects) => $projects->total() === 1);
+        $this->getJson(route('tasks.list', ['activity_scope' => 'unknown']))->assertUnprocessable();
+    }
 }

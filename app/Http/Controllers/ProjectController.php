@@ -4,20 +4,29 @@ namespace App\Http\Controllers;
 
 use App\Models\Group;
 use App\Models\Project;
+use App\Services\TaskDashboardService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class ProjectController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, TaskDashboardService $dashboard)
     {
         $request->validate(['search' => 'nullable|string|max:255', 'status' => ['nullable', Rule::in(array_keys(Project::STATUSES))]]);
-        $projects = Project::visibleFor($request->user())->with('group')
-            ->withCount(['tasks' => fn ($q) => $q->visibleFor($request->user())])
+        $filters = $dashboard->filters($request);
+        if ($request->has('status')) {
+            unset($filters['project_status']);
+            if ($request->filled('status')) $filters['project_status'] = $request->status;
+        }
+        $visibleTasks = $dashboard->tasks($request->user(), $filters)->select('tasks.id');
+        $projects = $dashboard->projects($request->user(), $filters)->with('group')
+            ->withCount(['tasks' => fn ($q) => $q->whereIn('tasks.id', $visibleTasks)])
             ->when($request->filled('search'), fn ($q) => $q->where('name', 'like', '%'.$request->search.'%'))
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
             ->orderBy('name')->paginate(15)->withQueryString();
-        return view('tasks.projects.index', compact('projects'));
+        $filterLabels = $dashboard->filterLabels($request->user(), $filters);
+        $contextFilters = $filters;
+        unset($contextFilters['project_status']);
+        return view('tasks.projects.index', compact('projects', 'contextFilters', 'filterLabels', 'filters'));
     }
 
     public function create()
