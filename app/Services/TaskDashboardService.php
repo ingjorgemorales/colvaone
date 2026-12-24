@@ -49,7 +49,7 @@ class TaskDashboardService
         if (($filters['activity_scope'] ?? '') === 'completed') {
             $query->whereIn('tasks.status', ['finalizada', 'completada']);
         } elseif (($filters['activity_scope'] ?? '') === 'measurable') {
-            $query->whereNotIn('tasks.status', ['cancelada', 'archivada']);
+            $query->whereNotIn('tasks.status', ['cancelada', 'archivada', 'inactiva']);
         } elseif (($filters['activity_scope'] ?? '') === 'overdue') {
             $this->overdue($query);
         }
@@ -90,7 +90,7 @@ class TaskDashboardService
         $visibleTaskIds = $this->tasks($user, $filters)->select('tasks.id');
         return $this->projects($user, $filters)->with('group')
             ->withCount(['tasks as activity_count' => fn ($q) => $q->whereIn('tasks.id', clone $visibleTaskIds)])
-            ->withAvg(['tasks as average_progress' => fn ($q) => $q->whereIn('tasks.id', clone $visibleTaskIds)->whereNotIn('status', ['cancelada', 'archivada'])], 'progress');
+            ->withAvg(['tasks as average_progress' => fn ($q) => $q->whereIn('tasks.id', clone $visibleTaskIds)->whereNotIn('status', ['cancelada', 'archivada', 'inactiva'])], 'progress');
     }
 
     public function summary(User $user, array $filters): array
@@ -101,7 +101,7 @@ class TaskDashboardService
         $projectCounts = (clone $projects)->selectRaw('projects.status, COUNT(*) as total')->groupBy('projects.status')->pluck('total', 'status');
         $total = (int) $activityCounts->sum();
         $completed = (int) ($activityCounts->get('finalizada', 0) + $activityCounts->get('completada', 0));
-        $average = (clone $tasks)->whereNotIn('tasks.status', ['cancelada', 'archivada'])->avg('progress');
+        $average = (clone $tasks)->whereNotIn('tasks.status', ['cancelada', 'archivada', 'inactiva'])->avg('progress');
         return [
             'total_activities' => $total, 'total_projects' => (int) $projectCounts->sum(),
             'completed' => $completed, 'overdue' => $this->overdue(clone $tasks)->count(),

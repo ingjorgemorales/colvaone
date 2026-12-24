@@ -25,8 +25,11 @@ class SendOverdueTaskReminders extends Command
             ->with(['assignees', 'creator', 'group', 'project'])
             ->whereDate('end_date', '<', today())
             ->whereNotIn('status', Task::LOCKED_STATUSES)
+            ->whereDoesntHave('project', fn ($q) => $q->where('status', 'inactivo'))
             ->chunkById(100, function ($tasks) use ($now, $cutoff, &$sent): void {
                 foreach ($tasks as $task) {
+                    if ($task->fresh()?->isInactive()) continue;
+
                     $recipients = $task->assignees
                         ->when($task->creator, fn ($users) => $users->push($task->creator))
                         ->unique('id')

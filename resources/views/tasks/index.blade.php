@@ -60,9 +60,6 @@
                 <input class="tasks-filter-field" type="text" name="assignee" value="{{ request('assignee') }}" placeholder="Buscar usuario asignado..." autocomplete="off" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;outline:none">
                 <div class="assignee-suggestions" data-assignee-suggestions hidden></div>
             </div>
-            <button type="submit" class="btn-secondary" style="padding:9px 16px;font-size:13px">
-                <i data-lucide="search" style="width:14px;height:14px"></i> Buscar
-            </button>
             @if(request()->hasAny(['search','status','priority','group_id','assignee','project_id','date_from','date_to','project_status','include_archived','activity_scope']))
                 <a href="{{ route('tasks.list') }}" class="btn-secondary" style="padding:9px 16px;font-size:13px;color:#dc2626">
                     <i data-lucide="x" style="width:14px;height:14px"></i> Limpiar
@@ -75,6 +72,22 @@
         </a>
         @endif
     </div>
+
+    <script>
+        (() => {
+            const form = document.querySelector('.tasks-filters');
+            if (!form) return;
+            let timer;
+            form.querySelectorAll('select, input[type="date"]').forEach(field => field.addEventListener('change', () => form.requestSubmit()));
+            form.querySelectorAll('input[type="text"]').forEach(field => field.addEventListener('input', () => {
+                clearTimeout(timer);
+                timer = setTimeout(() => form.requestSubmit(), 450);
+            }));
+            form.addEventListener('submit', () => {
+                if (!form.querySelector('[name="status"]')?.value) form.querySelector('[name="status"]')?.removeAttribute('name');
+            }, { once: true });
+        })();
+    </script>
 
     @if(session('success'))
         <div style="margin-bottom:16px;padding:12px 16px;border-radius:10px;font-size:13px;color:#065f46;background:rgba(5,150,105,0.08);border:1px solid rgba(5,150,105,0.15)">{{ session('success') }}</div>

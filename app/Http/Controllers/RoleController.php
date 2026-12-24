@@ -276,6 +276,7 @@ class RoleController extends Controller
                     'group_tasks.projects.create' => 'Crear proyectos',
                     'group_tasks.projects.update' => 'Editar proyectos',
                     'group_tasks.projects.archive' => 'Archivar proyectos',
+                    'group_tasks.projects.toggle' => 'Inactivar / reactivar proyectos y sus actividades',
                     'group_tasks.schedule.manage' => 'Gestionar cronograma y fechas de actividades',
                 ],
             ],

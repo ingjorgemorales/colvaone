@@ -220,6 +220,7 @@ Route::middleware('auth')->group(function (): void {
     Route::get('tasks-projects/{project}/edit', [\App\Http\Controllers\ProjectController::class, 'edit'])->name('tasks.projects.edit')->middleware('permission:group_tasks.projects.update');
     Route::put('tasks-projects/{project}', [\App\Http\Controllers\ProjectController::class, 'update'])->name('tasks.projects.update')->middleware('permission:group_tasks.projects.update');
     Route::post('tasks-projects/{project}/archive', [\App\Http\Controllers\ProjectController::class, 'archive'])->name('tasks.projects.archive')->middleware('permission:group_tasks.projects.archive');
+    Route::post('tasks-projects/{project}/activity', [\App\Http\Controllers\ProjectController::class, 'toggle'])->name('tasks.projects.toggle')->middleware('permission:group_tasks.projects.toggle');
     Route::get('tasks-calendar', [\App\Http\Controllers\TaskCalendarController::class, 'index'])->name('tasks.calendar')->middleware('permission:group_tasks.projects.view');
     Route::get('tasks-calendar/events', [\App\Http\Controllers\TaskCalendarController::class, 'events'])->name('tasks.calendar.events')->middleware('permission:group_tasks.projects.view');
     Route::patch('tasks/{task}/schedule', [\App\Http\Controllers\TaskCalendarController::class, 'update'])->name('tasks.schedule.update')->middleware('permission:group_tasks.schedule.manage');

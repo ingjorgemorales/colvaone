@@ -20,6 +20,8 @@ class TaskNotificationService
         User $actedBy,
         ?string $extra = null,
     ): void {
+        if ($task->fresh()?->isInactive()) return;
+
         Mail::to($recipient->email)->send(new TaskNotificationMail(
             $task,
             $recipient,

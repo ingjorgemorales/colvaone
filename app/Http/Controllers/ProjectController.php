@@ -6,6 +6,7 @@ use App\Models\Group;
 use App\Models\Project;
 use App\Services\TaskDashboardService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ProjectController extends Controller
@@ -45,14 +46,14 @@ class ProjectController extends Controller
     public function edit(Project $project)
     {
         $this->authorizeProject($project);
-        abort_if($project->status === 'archivado', 403, 'Restaura el proyecto antes de editarlo.');
+        abort_if(in_array($project->status, ['archivado', 'inactivo']), 403, 'Reactiva o restaura el proyecto antes de editarlo.');
         return view('tasks.projects.form', ['project' => $project, 'groups' => $this->groups()]);
     }
 
     public function update(Request $request, Project $project)
     {
         $this->authorizeProject($project);
-        abort_if($project->status === 'archivado', 403);
+        abort_if(in_array($project->status, ['archivado', 'inactivo']), 403);
         $data = $this->validated($request);
         if ((int) $data['group_id'] !== (int) $project->group_id && $project->tasks()->exists()) {
             return back()->withInput()->withErrors(['group_id' => 'No puedes cambiar el grupo de un proyecto que ya tiene actividades.']);
@@ -64,8 +65,43 @@ class ProjectController extends Controller
     public function archive(Project $project)
     {
         $this->authorizeProject($project);
+        abort_if($project->status === 'inactivo', 403, 'Reactiva el proyecto antes de archivarlo.');
         $project->update(['status' => $project->status === 'archivado' ? 'planificado' : 'archivado']);
         return back()->with('success', $project->status === 'archivado' ? 'Proyecto archivado. Sus actividades se conservan.' : 'Proyecto restaurado.');
+    }
+
+    public function toggle(Request $request, Project $project)
+    {
+        $this->authorizeProject($project);
+        $data = $request->validate(['active' => 'required|boolean']);
+        $active = (bool) $data['active'];
+
+        DB::transaction(function () use ($project, $active) {
+            $locked = Project::whereKey($project->id)->lockForUpdate()->firstOrFail();
+            abort_if($locked->status === 'archivado', 403, 'Restaura el proyecto antes de cambiar su actividad.');
+            if (($locked->status !== 'inactivo') === $active) return;
+
+            // Save each original state before the cascade; progress and dates are untouched.
+            $tasks = $locked->tasks()->withTrashed();
+            if (!$active) {
+                $tasks->where('status', '!=', 'inactiva')->update([
+                    'status_before_pause' => DB::raw('status'), 'status' => 'inactiva',
+                ]);
+                $locked->status_before_pause = $locked->status;
+                $locked->status = 'inactivo';
+            } else {
+                $tasks->where('status', 'inactiva')->whereNotNull('status_before_pause')->update([
+                    'status' => DB::raw('status_before_pause'), 'status_before_pause' => null,
+                ]);
+                $locked->status = $locked->status_before_pause ?? 'planificado';
+                $locked->status_before_pause = null;
+            }
+            $locked->save();
+        });
+
+        return back()->with('success', $active
+            ? 'Proyecto reactivado. Sus actividades recuperaron sus estados anteriores. Revisa y ajusta las fechas manualmente.'
+            : 'Proyecto y actividades inactivos. Los avisos quedan pausados y se conserva toda la informacion.');
     }
 
     private function authorizeProject(Project $project): void

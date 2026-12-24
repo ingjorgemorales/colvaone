@@ -37,7 +37,7 @@ class DatabaseSeeder extends Seeder
             if ($role['slug'] === 'admin') {
                 $role['permissions'] = array_merge($role['permissions'], [
                     'group_tasks.projects.view', 'group_tasks.projects.create', 'group_tasks.projects.update',
-                    'group_tasks.projects.archive', 'group_tasks.schedule.manage',
+                    'group_tasks.projects.archive', 'group_tasks.projects.toggle', 'group_tasks.schedule.manage',
                     'group_tasks.export',
                 ]);
             }

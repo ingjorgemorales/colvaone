@@ -134,7 +134,7 @@ class TaskDashboardTest extends TestCase
         $project = $this->project($user, $this->group($user));
         foreach (array_keys(Task::STATUSES) as $status) $this->activity($user, $project, $user, ['status' => $status]);
         $summary = app(TaskDashboardService::class)->summary($user, []);
-        $this->assertSame(10, $summary['total_activities']);
+        $this->assertSame(11, $summary['total_activities']);
         $this->assertSame(2, $summary['completed']);
         $this->assertSame(6, $summary['overdue']);
         foreach ($summary['activity_states'] as $state) $this->assertSame(1, $state['count']);
@@ -270,7 +270,7 @@ class TaskDashboardTest extends TestCase
         }
         $html = $this->actingAs($f['reader'])->get(route('tasks.index'))->assertOk()->getContent();
         $links = $this->links($html, '//div[contains(@class,"dash-activity-states")]/a');
-        $this->assertCount(10, $links);
+        $this->assertCount(11, $links);
         foreach ($links as $url) {
             parse_str(parse_url($url, PHP_URL_QUERY), $query);
             $tasks = $this->get($url)->assertOk()->viewData('tasks');
@@ -278,7 +278,7 @@ class TaskDashboardTest extends TestCase
             $this->assertEqualsCanonicalizing($expected, $tasks->modelKeys());
         }
         $links = $this->links($html, '//div[contains(@class,"dash-project-states")]/a');
-        $this->assertCount(5, $links);
+        $this->assertCount(6, $links);
         foreach ($links as $url) {
             parse_str(parse_url($url, PHP_URL_QUERY), $query);
             $projects = $this->get($url)->assertOk()->viewData('projects');

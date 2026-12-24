@@ -11,7 +11,7 @@
             <div><label for="project-start">Fecha de inicio *</label><input id="project-start" class="input-field" type="date" name="start_date" required value="{{ old('start_date', $project->start_date?->toDateString()) }}"></div>
             <div><label for="project-end">Fecha de fin *</label><input id="project-end" class="input-field" type="date" name="end_date" required value="{{ old('end_date', $project->end_date?->toDateString()) }}"></div>
         </div>
-        <div><label for="project-status">Estado *</label><select id="project-status" class="input-field" name="status" required>@foreach(\App\Models\Project::STATUSES as $value => $label) @if($value !== 'archivado')<option value="{{ $value }}" @selected(old('status', $project->status) === $value)>{{ $label }}</option>@endif @endforeach</select></div>
+        <div><label for="project-status">Estado *</label><select id="project-status" class="input-field" name="status" required>@foreach(\App\Models\Project::STATUSES as $value => $label) @if(!in_array($value, ['archivado', 'inactivo']))<option value="{{ $value }}" @selected(old('status', $project->status) === $value)>{{ $label }}</option>@endif @endforeach</select></div>
         <div><label for="project-description">Descripcion</label><textarea id="project-description" class="input-field" name="description" rows="4" maxlength="10000">{{ old('description', $project->description) }}</textarea></div>
         <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap"><a class="btn-secondary" href="{{ route('tasks.projects.index') }}">Cancelar</a><button class="btn-primary"><i data-lucide="save" style="width:16px;height:16px"></i> Guardar proyecto</button></div>
     </form>

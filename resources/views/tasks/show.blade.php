@@ -2,6 +2,7 @@
     @php($isLocked = $task->isLocked())
     @include('tasks.partials.navigation')
     <p style="margin-bottom:16px;color:#475569"><strong>Proyecto:</strong> {{ $task->project?->name ?? 'Sin proyecto' }}</p>
+    @if($task->isInactive())<p role="status" style="padding:12px 16px;border-left:3px solid #a16207;background:#fef9c3;color:#713f12">Actividad inactiva: el proyecto esta pausado. Se conservan el progreso, las fechas y los archivos; no se generan avisos.</p>@endif
     @php($canManageAllProgress = (int) $task->created_by === (int) auth()->id() || auth()->user()->hasPermission('group_tasks.manage_progress'))
 
     <div style="display:grid;gap:20px;grid-template-columns:2fr 1fr">
@@ -96,6 +97,7 @@
                     Comentarios ({{ $task->comments->count() }})
                 </h3>
 
+                @if(!$task->isInactive() && auth()->user()->hasPermission('group_tasks.comment'))
                 <div style="margin-bottom:20px">
                     <form method="POST" action="{{ route('tasks.comments.add', $task) }}" enctype="multipart/form-data" data-upload-form style="display:flex;gap:8px;flex-wrap:wrap">
                         @csrf
@@ -111,6 +113,7 @@
                     </form>
                 </div>
 
+                @endif
                 <div style="display:flex;flex-direction:column;gap:12px">
                     @forelse($task->comments->sortByDesc('created_at') as $comment)
                         <div style="display:flex;gap:10px;padding:12px;border-radius:10px;background:rgba(18,63,110,0.02)">

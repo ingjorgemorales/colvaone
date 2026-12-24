@@ -44,7 +44,7 @@ class TaskController extends Controller
         }
 
         if (!isset($filters['activity_status']) && !$request->boolean('include_archived')) {
-            $query->where('status', '!=', 'archivada');
+            $query->withoutArchived();
         }
 
         if ($request->filled('priority')) {
@@ -89,7 +89,7 @@ class TaskController extends Controller
             }
         }
 
-        $projects = Project::visibleFor($user)->with('group')->whereIn('group_id', $groups->pluck('id'))->where('status', '!=', 'archivado')->orderBy('name')->get();
+        $projects = Project::visibleFor($user)->with('group')->whereIn('group_id', $groups->pluck('id'))->whereNotIn('status', ['archivado', 'inactivo'])->orderBy('name')->get();
         return view('tasks.create', compact('users', 'groups', 'groupId', 'projects'));
     }
 
@@ -140,7 +140,7 @@ class TaskController extends Controller
         $user = Auth::user();
         $group = Group::find($validated['group_id']);
         $project = Project::whereKey($validated['project_id'])->where('group_id', $group->id)->first();
-        if (!$project || $project->status === 'archivado') return back()->withInput()->withErrors(['project_id' => 'Selecciona un proyecto disponible del grupo.']);
+        if (!$project || in_array($project->status, ['archivado', 'inactivo'])) return back()->withInput()->withErrors(['project_id' => 'Selecciona un proyecto activo y disponible del grupo.']);
 
         if (!$group->isActive()) {
             return back()->withInput()->with('error', 'El grupo seleccionado esta inactivo.');
@@ -219,7 +219,7 @@ class TaskController extends Controller
             $users = $task->group->activeMembers()->orderBy('name')->get();
         }
 
-        $projects = Project::visibleFor($user)->with('group')->whereIn('group_id', $groups->pluck('id'))->where('status', '!=', 'archivado')->orderBy('name')->get();
+        $projects = Project::visibleFor($user)->with('group')->whereIn('group_id', $groups->pluck('id'))->whereNotIn('status', ['archivado', 'inactivo'])->orderBy('name')->get();
         return view('tasks.edit', compact('task', 'users', 'groups', 'projects'));
     }
 
@@ -248,7 +248,7 @@ class TaskController extends Controller
         $user = Auth::user();
         $group = Group::find($validated['group_id']);
         $project = Project::whereKey($validated['project_id'])->where('group_id', $group->id)->first();
-        if (!$project || $project->status === 'archivado') return back()->withInput()->withErrors(['project_id' => 'Selecciona un proyecto disponible del grupo.']);
+        if (!$project || in_array($project->status, ['archivado', 'inactivo'])) return back()->withInput()->withErrors(['project_id' => 'Selecciona un proyecto activo y disponible del grupo.']);
         abort_unless($group->isActive(), 422, 'El grupo esta inactivo.');
 
         if (!$group->isMember($user) && !$user->hasPermission('group_tasks.view_all')) {
@@ -378,6 +378,7 @@ class TaskController extends Controller
     public function addComment(Request $request, Task $task)
     {
         $this->authorizeTask($task);
+        abort_if($task->isInactive(), 403, 'Reactiva el proyecto antes de agregar comentarios.');
 
         $validated = $request->validate([
             'comment' => 'required|string',
@@ -554,7 +555,7 @@ class TaskController extends Controller
     private function ensureTaskIsEditable(Task $task): void
     {
         if ($task->isLocked()) {
-            abort(403, 'No se puede modificar una tarea finalizada, cancelada o archivada.');
+            abort(403, 'No se puede modificar una tarea inactiva, finalizada, cancelada o archivada.');
         }
     }
 

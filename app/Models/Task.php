@@ -12,7 +12,7 @@ class Task extends BaseModel
 {
     use HasFactory, SoftDeletes;
 
-    public const LOCKED_STATUSES = ['finalizada', 'completada', 'cancelada', 'archivada'];
+    public const LOCKED_STATUSES = ['finalizada', 'completada', 'cancelada', 'archivada', 'inactiva'];
 
     public const STATUSES = [
         'pendiente' => ['label' => 'Pendiente', 'color' => '#f59e0b'],
@@ -24,6 +24,7 @@ class Task extends BaseModel
         'completada' => ['label' => 'Completada', 'color' => '#059669'],
         'cancelada' => ['label' => 'Cancelada', 'color' => '#94a3b8'],
         'archivada' => ['label' => 'Archivada', 'color' => '#64748b'],
+        'inactiva' => ['label' => 'Inactiva', 'color' => '#a16207'],
         'vencida' => ['label' => 'Vencida', 'color' => '#ef4444'],
     ];
 
@@ -106,11 +107,25 @@ class Task extends BaseModel
 
     public function isLocked(): bool
     {
-        return in_array($this->status, self::LOCKED_STATUSES, true);
+        return in_array($this->status, self::LOCKED_STATUSES, true) || $this->isInactive();
+    }
+
+    public function isInactive(): bool
+    {
+        return $this->status === 'inactiva' || $this->project?->status === 'inactivo';
+    }
+
+    public function scopeWithoutArchived($query)
+    {
+        return $query->where('tasks.status', '!=', 'archivada')->where(function ($q) {
+            $q->whereNull('tasks.status_before_pause')->orWhere('tasks.status_before_pause', '!=', 'archivada');
+        });
     }
 
     public function getDaysDelayedAttribute(): int
     {
+        if ($this->isInactive()) return 0;
+
         if ($this->isDelayed()) {
             return max(1, (int) $this->end_date->startOfDay()->diffInDays(today()));
         }

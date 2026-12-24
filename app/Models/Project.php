@@ -16,7 +16,7 @@ class Project extends BaseModel
 
     protected $casts = ['start_date' => 'date', 'end_date' => 'date'];
 
-    public const STATUSES = ['planificado' => 'Planificado', 'en_progreso' => 'En progreso', 'finalizado' => 'Finalizado', 'cancelado' => 'Cancelado', 'archivado' => 'Archivado'];
+    public const STATUSES = ['planificado' => 'Planificado', 'en_progreso' => 'En progreso', 'finalizado' => 'Finalizado', 'cancelado' => 'Cancelado', 'inactivo' => 'Inactivo', 'archivado' => 'Archivado'];
 
     public function scopeVisibleFor($query, User $user)
     {

@@ -139,6 +139,41 @@ class TaskProjectCalendarTest extends TestCase
         $this->assertSame('planificado', $project->fresh()->status);
     }
 
+    public function test_inactivating_project_pauses_all_activities_and_reactivation_restores_state_without_changing_dates_or_progress(): void
+    {
+        Mail::fake(); Notification::fake();
+        [$user, , $project, $task] = $this->fixture();
+        $task->update(['progress' => 42, 'status' => 'en_progreso']);
+        $task->assignees()->updateExistingPivot($user->id, ['progress' => 42, 'status' => 'en_progreso']);
+        $originalStart = $task->start_date->toDateString();
+        $originalEnd = $task->end_date->toDateString();
+
+        $this->actingAs($user)->post(route('tasks.projects.toggle', $project), ['active' => 0])->assertRedirect();
+        $this->assertSame('inactivo', $project->fresh()->status);
+        $this->assertSame('en_progreso', $project->fresh()->status_before_pause);
+        $this->assertSame('inactiva', $task->fresh()->status);
+        $this->assertSame(42, (int) $task->fresh()->progress);
+        $this->assertFalse($task->fresh()->isDelayed());
+        $this->getJson($this->feed())->assertOk()->assertJsonCount(1)->assertJsonPath('0.editable', false);
+        $this->patchJson(route('tasks.schedule.update', $task), ['start_date' => '2019-01-01', 'end_date' => '2019-01-02'])->assertForbidden();
+
+        $this->post(route('tasks.projects.toggle', $project), ['active' => 1])->assertRedirect();
+        $task->refresh();
+        $this->assertSame('en_progreso', $task->status);
+        $this->assertSame(42, (int) $task->progress);
+        $this->assertSame($originalStart, $task->start_date->toDateString());
+        $this->assertSame($originalEnd, $task->end_date->toDateString());
+        Mail::assertNothingOutgoing();
+        Notification::assertNothingSent();
+    }
+
+    public function test_project_pause_requires_its_own_permission(): void
+    {
+        $user = $this->userWith(['group_tasks.view', 'group_tasks.projects.view']);
+        [, , $project] = $this->fixture($user);
+        $this->actingAs($user)->post(route('tasks.projects.toggle', $project), ['active' => 0])->assertForbidden();
+    }
+
     public function test_project_group_cannot_change_if_it_has_activities(): void
     {
         [$user, , $project] = $this->fixture();
@@ -322,7 +357,7 @@ class TaskProjectCalendarTest extends TestCase
         $this->actingAs($user)->get(route('tasks.calendar'))->assertOk()
             ->assertSee('Colores por estado')->assertSee('Finalizada / Completada')
             ->assertSee('Bloqueada / Vencida')
-            ->assertViewHas('legend', fn ($legend) => $legend->count() === 7
+            ->assertViewHas('legend', fn ($legend) => $legend->count() === 8
                 && $legend->contains(fn ($state) => $state['color'] === Task::STATUSES['asignada']['color'] && $state['label'] === 'Asignada'));
         $this->getJson($this->feed())->assertJsonPath('0.color', Task::STATUSES['asignada']['color']);
     }
