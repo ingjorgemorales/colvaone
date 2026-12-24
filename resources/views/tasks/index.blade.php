@@ -1,4 +1,5 @@
 <x-layouts.app title="Tareas | {{ config('app.name') }}" heading="Tareas" subheading="Gestion y asignacion de tareas por grupo de trabajo">
+    @include('tasks.partials.navigation')
     <style>
         .content { max-width: none; }
         .tasks-toolbar { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
@@ -30,6 +31,11 @@
 
     <div class="tasks-toolbar" style="margin-bottom:20px">
         <form method="GET" class="tasks-filters">
+            @if(request()->boolean('include_archived'))<input type="hidden" name="include_archived" value="1">@endif
+            <input type="date" name="date_from" value="{{ request('date_from') }}" class="input-field tasks-filter-field" aria-label="Desde">
+            <input type="date" name="date_to" value="{{ request('date_to') }}" class="input-field tasks-filter-field" aria-label="Hasta">
+            @if(request()->filled('project_status'))<input type="hidden" name="project_status" value="{{ request('project_status') }}">@endif
+            <select name="project_id" aria-label="Proyecto" class="input-field tasks-filter-field"><option value="">Todos los proyectos</option>@foreach($projects as $project)<option value="{{ $project->id }}" @selected(request('project_id') == $project->id)>{{ $project->name }}</option>@endforeach</select>
             <input class="tasks-filter-field" type="text" name="search" value="{{ request('search') }}" placeholder="Buscar tarea..." style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;outline:none">
             <select class="tasks-filter-field" name="group_id" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(18,63,110,0.12);background:white;font-size:13px;color:#475569;outline:none;cursor:pointer">
                 <option value="">Todos los grupos</option>
@@ -60,8 +66,8 @@
             <button type="submit" class="btn-secondary" style="padding:9px 16px;font-size:13px">
                 <i data-lucide="search" style="width:14px;height:14px"></i> Buscar
             </button>
-            @if(request()->hasAny(['search','status','priority','group_id','assignee']))
-                <a href="{{ route('tasks.index') }}" class="btn-secondary" style="padding:9px 16px;font-size:13px;color:#dc2626">
+            @if(request()->hasAny(['search','status','priority','group_id','assignee','project_id','date_from','date_to','project_status','include_archived']))
+                <a href="{{ route('tasks.list') }}" class="btn-secondary" style="padding:9px 16px;font-size:13px;color:#dc2626">
                     <i data-lucide="x" style="width:14px;height:14px"></i> Limpiar
                 </a>
             @endif
@@ -100,6 +106,7 @@
                                 <span style="width:8px;height:8px;border-radius:50%;background:{{ $task->priority_color }};flex-shrink:0" title="{{ ucfirst($task->priority) }}"></span>
                                 <a href="{{ route('tasks.show', $task) }}" class="task-title-link" style="font-weight:600;color:#1e293b;text-decoration:none">{{ $task->title }}</a>
                             </div>
+                            <small style="display:block;color:#64748b;margin:5px 0 0 18px">{{ $task->project?->name ?? 'Sin proyecto' }}</small>
                         </td>
                         <td class="group-cell" style="padding:14px 16px;border-bottom:1px solid rgba(18,63,110,0.04)">
                             <span style="display:inline-flex;padding:3px 8px;border-radius:6px;font-size:11px;font-weight:500;color:#123f6e;background:rgba(18,63,110,0.06)">{{ $task->group->name ?? '—' }}</span>

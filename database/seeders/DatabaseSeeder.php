@@ -34,6 +34,13 @@ class DatabaseSeeder extends Seeder
         ];
 
         foreach ($roles as $role) {
+            if ($role['slug'] === 'admin') {
+                $role['permissions'] = array_merge($role['permissions'], [
+                    'group_tasks.projects.view', 'group_tasks.projects.create', 'group_tasks.projects.update',
+                    'group_tasks.projects.archive', 'group_tasks.schedule.manage',
+                    'group_tasks.export',
+                ]);
+            }
             Role::query()->updateOrCreate(
                 ['name' => $role['name']],
                 $role

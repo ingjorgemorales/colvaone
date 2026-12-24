@@ -71,6 +71,11 @@ class Group extends BaseModel
         return $this->hasMany(Task::class);
     }
 
+    public function projects(): HasMany
+    {
+        return $this->hasMany(Project::class);
+    }
+
     public function isActive(): bool
     {
         return $this->status === 'active';

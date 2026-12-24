@@ -271,6 +271,12 @@ class RoleController extends Controller
                     'group_tasks.complete' => 'Finalizar tareas',
                     'group_tasks.cancel' => 'Cancelar tareas',
                     'group_tasks.archive' => 'Archivar tareas',
+                    'group_tasks.export' => 'Exportar reportes de proyectos y actividades',
+                    'group_tasks.projects.view' => 'Ver proyectos y cronograma',
+                    'group_tasks.projects.create' => 'Crear proyectos',
+                    'group_tasks.projects.update' => 'Editar proyectos',
+                    'group_tasks.projects.archive' => 'Archivar proyectos',
+                    'group_tasks.schedule.manage' => 'Gestionar cronograma y fechas de actividades',
                 ],
             ],
         ];

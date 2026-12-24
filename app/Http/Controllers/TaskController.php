@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Group;
 use App\Models\Task;
+use App\Models\Project;
 use App\Models\TaskAttachment;
 use App\Models\User;
 use App\Services\AuthEventService;
@@ -12,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class TaskController extends Controller
 {
@@ -20,7 +22,12 @@ class TaskController extends Controller
     ) {}
     public function index(Request $request)
     {
-        $query = Task::with(['creator', 'assignees', 'group']);
+        $request->validate([
+            'date_from' => 'nullable|date_format:Y-m-d',
+            'date_to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('date_from') ? ['after_or_equal:date_from'] : [])],
+            'project_status' => ['nullable', Rule::in(array_keys(Project::STATUSES))],
+        ]);
+        $query = Task::with(['creator', 'assignees', 'group', 'project']);
 
         $user = $request->user();
 
@@ -41,7 +48,7 @@ class TaskController extends Controller
             } else {
                 $query->where('status', $request->status);
             }
-        } else {
+        } elseif (!$request->boolean('include_archived')) {
             $query->where('status', '!=', 'archivada');
         }
 
@@ -64,45 +71,53 @@ class TaskController extends Controller
             $query->where('group_id', $request->group_id);
         }
 
+        if ($request->filled('project_id')) {
+            $query->where('project_id', $request->project_id);
+        }
+
+        if ($request->filled('date_from')) $query->whereDate('end_date', '>=', $request->date_from);
+        if ($request->filled('date_to')) $query->whereDate('start_date', '<=', $request->date_to);
+        if ($request->filled('project_status')) $query->whereHas('project', fn ($q) => $q->where('status', $request->project_status));
+
         $query->orderBy('end_date', 'asc');
 
         $tasks = $query->paginate(15)->withQueryString();
 
-        $groups = Group::where('status', 'active')
-            ->whereHas('users', fn ($q) => $q->where('users.id', Auth::id())->where('group_user.is_active', true))
-            ->get();
+        $groups = $this->availableGroups();
 
         $assignees = User::where('is_active', true)
             ->orderBy('name')
             ->orderBy('last_name')
             ->get(['id', 'name', 'last_name']);
 
-        return view('tasks.index', compact('tasks', 'groups', 'assignees'));
+        $projects = Project::visibleFor($user)->orderBy('name')->get();
+        return view('tasks.index', compact('tasks', 'groups', 'assignees', 'projects'));
     }
 
     public function create()
     {
         $user = Auth::user();
+        abort_unless($user->hasPermission('group_tasks.create'), 403);
 
         if ($user->hasPermission('group_tasks.view_all') || $user->hasPermission('group_tasks.create')) {
-            $groups = Group::where('status', 'active')
-                ->whereHas('users', fn ($q) => $q->where('users.id', $user->id)->where('group_user.is_active', true))
-                ->get();
+            $groups = $this->availableGroups();
         } else {
             $groups = collect();
         }
 
-        $groupId = request('group_id');
+        $selectedProject = Project::visibleFor($user)->find(request('project_id'));
+        $groupId = old('group_id', $selectedProject?->group_id ?? request('group_id'));
         $users = collect();
 
         if ($groupId) {
             $group = Group::find($groupId);
-            if ($group && $group->isMember($user)) {
+            if ($group && ($group->isMember($user) || $user->hasPermission('group_tasks.view_all'))) {
                 $users = $group->activeMembers()->orderBy('name')->get();
             }
         }
 
-        return view('tasks.create', compact('users', 'groups', 'groupId'));
+        $projects = Project::visibleFor($user)->with('group')->whereIn('group_id', $groups->pluck('id'))->where('status', '!=', 'archivado')->orderBy('name')->get();
+        return view('tasks.create', compact('users', 'groups', 'groupId', 'projects'));
     }
 
     public function getGroupMembers(Group $group): JsonResponse
@@ -114,6 +129,7 @@ class TaskController extends Controller
         }
 
         $members = $group->activeMembers()
+            ->where('users.is_active', true)
             ->orderBy('name')
             ->get()
             ->map(fn ($m) => [
@@ -131,23 +147,27 @@ class TaskController extends Controller
 
     public function store(Request $request)
     {
+        abort_unless($request->user()->hasPermission('group_tasks.create'), 403);
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'area' => 'nullable|string|max:255',
             'group_id' => 'required|exists:groups,id',
-            'start_date' => 'required|date|after_or_equal:today',
-            'end_date' => 'required|date|after_or_equal:today|after_or_equal:start_date',
+            'project_id' => 'required|exists:projects,id',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after_or_equal:start_date',
             'priority' => 'required|in:baja,media,alta,urgente',
             'observations' => 'nullable|string',
             'assignees' => 'required|array|min:1',
-            'assignees.*' => 'exists:users,id',
+            'assignees.*' => ['integer', 'distinct', Rule::exists('users', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'attachments' => 'nullable|array|max:20',
             'attachments.*' => 'file|max:51200',
         ]);
 
         $user = Auth::user();
         $group = Group::find($validated['group_id']);
+        $project = Project::whereKey($validated['project_id'])->where('group_id', $group->id)->first();
+        if (!$project || $project->status === 'archivado') return back()->withInput()->withErrors(['project_id' => 'Selecciona un proyecto disponible del grupo.']);
 
         if (!$group->isActive()) {
             return back()->withInput()->with('error', 'El grupo seleccionado esta inactivo.');
@@ -166,10 +186,11 @@ class TaskController extends Controller
         $task = Task::create([
             'created_by' => Auth::id(),
             'group_id' => $validated['group_id'],
+            'project_id' => $validated['project_id'],
             'assigned_by' => Auth::id(),
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
-            'area' => $validated['area'] ?? null,
+            'area' => $project->area,
             'start_date' => $validated['start_date'],
             'end_date' => $validated['end_date'],
             'priority' => $validated['priority'],
@@ -200,7 +221,7 @@ class TaskController extends Controller
     {
         $this->authorizeTask($task);
 
-        $task->load(['creator', 'assignees', 'attachments.uploader', 'comments.user', 'comments.attachments.uploader', 'group']);
+        $task->load(['creator', 'assignees', 'attachments.uploader', 'comments.user', 'comments.attachments.uploader', 'group', 'project']);
         $users = User::orderBy('name')->get();
 
         return view('tasks.show', compact('task', 'users'));
@@ -208,6 +229,7 @@ class TaskController extends Controller
 
     public function edit(Task $task)
     {
+        abort_unless(Auth::user()->hasPermission('group_tasks.update'), 403);
         $this->authorizeTask($task);
 
         if ($task->isLocked()) {
@@ -217,20 +239,20 @@ class TaskController extends Controller
         $task->load('assignees');
         $user = Auth::user();
 
-        $groups = Group::where('status', 'active')
-            ->whereHas('users', fn ($q) => $q->where('users.id', $user->id)->where('group_user.is_active', true))
-            ->get();
+        $groups = $this->availableGroups();
 
         $users = collect();
         if ($task->group_id) {
             $users = $task->group->activeMembers()->orderBy('name')->get();
         }
 
-        return view('tasks.edit', compact('task', 'users', 'groups'));
+        $projects = Project::visibleFor($user)->with('group')->whereIn('group_id', $groups->pluck('id'))->where('status', '!=', 'archivado')->orderBy('name')->get();
+        return view('tasks.edit', compact('task', 'users', 'groups', 'projects'));
     }
 
     public function update(Request $request, Task $task)
     {
+        abort_unless($request->user()->hasPermission('group_tasks.update'), 403);
         $this->authorizeTask($task);
         $this->ensureTaskIsEditable($task);
 
@@ -239,18 +261,22 @@ class TaskController extends Controller
             'description' => 'nullable|string',
             'area' => 'nullable|string|max:255',
             'group_id' => 'required|exists:groups,id',
-            'start_date' => 'required|date|after_or_equal:today',
-            'end_date' => 'required|date|after_or_equal:today|after_or_equal:start_date',
+            'project_id' => 'required|exists:projects,id',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after_or_equal:start_date',
             'priority' => 'required|in:baja,media,alta,urgente',
             'observations' => 'nullable|string',
             'assignees' => 'required|array|min:1',
-            'assignees.*' => 'exists:users,id',
+            'assignees.*' => ['integer', 'distinct', Rule::exists('users', 'id')->where('is_active', true)->whereNull('deleted_at')],
             'attachments' => 'nullable|array|max:20',
             'attachments.*' => 'file|max:51200',
         ]);
 
         $user = Auth::user();
         $group = Group::find($validated['group_id']);
+        $project = Project::whereKey($validated['project_id'])->where('group_id', $group->id)->first();
+        if (!$project || $project->status === 'archivado') return back()->withInput()->withErrors(['project_id' => 'Selecciona un proyecto disponible del grupo.']);
+        abort_unless($group->isActive(), 422, 'El grupo esta inactivo.');
 
         if (!$group->isMember($user) && !$user->hasPermission('group_tasks.view_all')) {
             abort(403, 'No tienes acceso a este grupo.');
@@ -265,8 +291,9 @@ class TaskController extends Controller
         $task->update([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
-            'area' => $validated['area'] ?? null,
+            'area' => $project->area,
             'group_id' => $validated['group_id'],
+            'project_id' => $validated['project_id'],
             'start_date' => $validated['start_date'],
             'end_date' => $validated['end_date'],
             'priority' => $validated['priority'],
@@ -527,6 +554,13 @@ class TaskController extends Controller
         }
 
         abort(403, 'No tienes acceso a esta tarea.');
+    }
+
+    private function availableGroups()
+    {
+        return Group::where('status', 'active')
+            ->when(!Auth::user()->hasPermission('group_tasks.view_all'), fn ($q) => $q->whereHas('users', fn ($members) => $members->where('users.id', Auth::id())->where('group_user.is_active', true)))
+            ->orderBy('name')->get();
     }
 
     private function storeAttachments(Task $task, array $files, ?\App\Models\TaskComment $comment = null): void

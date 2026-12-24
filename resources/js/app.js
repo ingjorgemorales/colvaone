@@ -8,3 +8,7 @@ Alpine.plugin(focus);
 window.Alpine = Alpine;
 
 Alpine.start();
+
+if (document.getElementById('task-calendar-root')) {
+    import('./task-calendar');
+}

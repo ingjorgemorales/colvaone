@@ -19,6 +19,13 @@
                     <textarea name="description" rows="3" class="input-field" style="resize:vertical" placeholder="Detalle de la tarea...">{{ old('description') }}</textarea>
                 </div>
 
+                <div>
+                    <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Proyecto *</label>
+                    <select id="task-project" name="project_id" required class="input-field" style="cursor:pointer"><option value="">Seleccionar proyecto...</option>@foreach($projects as $project)<option data-group="{{ $project->group_id }}" value="{{ $project->id }}" @selected(old('project_id', request('project_id')) == $project->id)>{{ $project->name }} - {{ $project->group->name }}</option>@endforeach</select>
+                    @error('project_id')<p role="alert" style="color:#b91c1c;font-size:13px">{{ $message }}</p>@enderror
+                    @if($projects->isEmpty())<small style="color:#b45309">Primero crea un proyecto para poder registrar la actividad.</small>@endif
+                </div>
+
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px">
                     <div>
                         <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Grupo de trabajo *</label>
@@ -48,7 +55,7 @@
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px">
                     <div>
                         <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Fecha de inicio *</label>
-                        <input name="start_date" id="startDate" type="date" value="{{ old('start_date', today()->format('Y-m-d')) }}" min="{{ today()->format('Y-m-d') }}" required class="input-field @error('start_date') {{ 'error-field' }} @enderror">
+                        <input name="start_date" id="startDate" type="date" value="{{ old('start_date', request('start_date')) }}" required class="input-field @error('start_date') {{ 'error-field' }} @enderror">
                         @error('start_date')
                             <div style="display:flex;align-items:center;gap:6px;margin-top:6px;padding:8px 12px;border-radius:8px;font-size:12px;color:#dc2626;background:rgba(220,38,38,0.06);border:1px solid rgba(220,38,38,0.1)">
                                 <i data-lucide="alert-circle" style="width:14px;height:14px;flex-shrink:0"></i> {{ $message }}
@@ -57,7 +64,7 @@
                     </div>
                     <div>
                         <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Fecha de fin *</label>
-                        <input name="end_date" id="endDate" type="date" value="{{ old('end_date') }}" min="{{ old('start_date', today()->format('Y-m-d')) }}" required class="input-field @error('end_date') {{ 'error-field' }} @enderror">
+                        <input name="end_date" id="endDate" type="date" value="{{ old('end_date') }}" required class="input-field @error('end_date') {{ 'error-field' }} @enderror">
                         @error('end_date')
                             <div style="display:flex;align-items:center;gap:6px;margin-top:6px;padding:8px 12px;border-radius:8px;font-size:12px;color:#dc2626;background:rgba(220,38,38,0.06);border:1px solid rgba(220,38,38,0.1)">
                                 <i data-lucide="alert-circle" style="width:14px;height:14px;flex-shrink:0"></i> {{ $message }}
@@ -159,10 +166,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
-        const select = document.getElementById('groupSelect');
-        if (select.value) {
-            loadGroupMembers(select.value);
-        }
+        initializeTaskProject();
 
         const startDate = document.getElementById('startDate');
         const endDate = document.getElementById('endDate');
@@ -176,5 +180,6 @@
         }
     });
     </script>
+    @include('tasks.partials.project-selection')
     <script>setTimeout(() => lucide.createIcons(), 300);</script>
 </x-layouts.app>

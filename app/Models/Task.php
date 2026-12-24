@@ -14,9 +14,23 @@ class Task extends BaseModel
 
     public const LOCKED_STATUSES = ['finalizada', 'completada', 'cancelada', 'archivada'];
 
+    public const STATUSES = [
+        'pendiente' => ['label' => 'Pendiente', 'color' => '#f59e0b'],
+        'asignada' => ['label' => 'Asignada', 'color' => '#8b5cf6'],
+        'en_progreso' => ['label' => 'En progreso', 'color' => '#6366f1'],
+        'bloqueada' => ['label' => 'Bloqueada', 'color' => '#ef4444'],
+        'en_revision' => ['label' => 'En revision', 'color' => '#f97316'],
+        'finalizada' => ['label' => 'Finalizada', 'color' => '#059669'],
+        'completada' => ['label' => 'Completada', 'color' => '#059669'],
+        'cancelada' => ['label' => 'Cancelada', 'color' => '#94a3b8'],
+        'archivada' => ['label' => 'Archivada', 'color' => '#64748b'],
+        'vencida' => ['label' => 'Vencida', 'color' => '#ef4444'],
+    ];
+
     protected $fillable = [
         'created_by',
         'group_id',
+        'project_id',
         'assigned_by',
         'responsible_user_id',
         'title',
@@ -45,6 +59,11 @@ class Task extends BaseModel
     public function group(): BelongsTo
     {
         return $this->belongsTo(Group::class);
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
     }
 
     public function assigner(): BelongsTo
@@ -112,36 +131,12 @@ class Task extends BaseModel
 
     public function getStatusLabelAttribute(): string
     {
-        return match ($this->status) {
-            'pendiente' => 'Pendiente',
-            'asignada' => 'Asignada',
-            'en_progreso' => 'En progreso',
-            'bloqueada' => 'Bloqueada',
-            'en_revision' => 'En revision',
-            'finalizada' => 'Finalizada',
-            'cancelada' => 'Cancelada',
-            'archivada' => 'Archivada',
-            'completada' => 'Completada',
-            'vencida' => 'Vencida',
-            default => $this->status,
-        };
+        return self::STATUSES[$this->status]['label'] ?? $this->status;
     }
 
     public function getStatusColorAttribute(): string
     {
-        return match ($this->status) {
-            'pendiente' => '#f59e0b',
-            'asignada' => '#8b5cf6',
-            'en_progreso' => '#6366f1',
-            'bloqueada' => '#ef4444',
-            'en_revision' => '#f97316',
-            'finalizada' => '#059669',
-            'completada' => '#059669',
-            'cancelada' => '#94a3b8',
-            'archivada' => '#64748b',
-            'vencida' => '#ef4444',
-            default => '#94a3b8',
-        };
+        return self::STATUSES[$this->status]['color'] ?? '#94a3b8';
     }
 
     public function scopeVisibleFor($query, User $user)

@@ -20,6 +20,12 @@
                     <textarea name="description" rows="3" class="input-field" style="resize:vertical">{{ old('description', $task->description) }}</textarea>
                 </div>
 
+                <div>
+                    <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Proyecto *</label>
+                    <select id="task-project" name="project_id" required class="input-field" style="cursor:pointer"><option value="">Seleccionar proyecto...</option>@foreach($projects as $project)<option data-group="{{ $project->group_id }}" value="{{ $project->id }}" @selected(old('project_id', $task->project_id) == $project->id)>{{ $project->name }} - {{ $project->group->name }}</option>@endforeach</select>
+                    @error('project_id')<p role="alert" style="color:#b91c1c;font-size:13px">{{ $message }}</p>@enderror
+                </div>
+
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px">
                     <div>
                         <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Grupo de trabajo *</label>
@@ -48,11 +54,11 @@
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px">
                     <div>
                         <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Fecha de inicio *</label>
-                        <input name="start_date" id="startDate" type="date" value="{{ old('start_date', $task->start_date->format('Y-m-d')) }}" min="{{ today()->format('Y-m-d') }}" required class="input-field @error('start_date') {{ 'error-field' }} @enderror">
+                        <input name="start_date" id="startDate" type="date" value="{{ old('start_date', $task->start_date->format('Y-m-d')) }}" required class="input-field @error('start_date') {{ 'error-field' }} @enderror">
                     </div>
                     <div>
                         <label style="display:block;font-size:13px;font-weight:500;color:#475569;margin-bottom:6px">Fecha de fin *</label>
-                        <input name="end_date" id="endDate" type="date" value="{{ old('end_date', $task->end_date->format('Y-m-d')) }}" min="{{ old('start_date', today()->format('Y-m-d')) }}" required class="input-field @error('end_date') {{ 'error-field' }} @enderror">
+                        <input name="end_date" id="endDate" type="date" value="{{ old('end_date', $task->end_date->format('Y-m-d')) }}" required class="input-field @error('end_date') {{ 'error-field' }} @enderror">
                     </div>
                 </div>
 
@@ -122,7 +128,7 @@
                     container.innerHTML = '<p style="font-size:13px;color:#94a3b8;text-align:center;padding:16px">Este grupo no tiene integrantes</p>';
                     return;
                 }
-                const selected = @json($task->assignees->pluck('id')->toArray());
+                const selected = @json(array_map('intval', old('assignees', $task->assignees->pluck('id')->toArray())));
                 let html = '';
                 members.forEach(m => {
                     const checked = selected.includes(m.id) ? 'checked' : '';
@@ -143,6 +149,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
+        initializeTaskProject();
         const startDate = document.getElementById('startDate');
         const endDate = document.getElementById('endDate');
         if (startDate && endDate) {
@@ -155,5 +162,6 @@
         }
     });
     </script>
+    @include('tasks.partials.project-selection')
     <script>setTimeout(() => lucide.createIcons(), 300);</script>
 </x-layouts.app>

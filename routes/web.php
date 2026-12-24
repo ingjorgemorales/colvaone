@@ -210,7 +210,19 @@ Route::middleware('auth')->group(function (): void {
         Route::post('/{reciprocal}/toggle', [FinancialReciprocalController::class, 'toggleActive'])->name('toggle')->whereNumber('reciprocal')->middleware('permission:reciprocals.toggle');
     });
 
-    Route::resource('tasks', TaskController::class)->except(['destroy'])->middleware('permission:group_tasks.view,group_tasks.view_group,group_tasks.view_all');
+    Route::get('tasks', [\App\Http\Controllers\TaskDashboardController::class, 'index'])->name('tasks.index')->middleware('permission:group_tasks.view,group_tasks.view_group,group_tasks.view_all');
+    Route::get('tasks/list', [TaskController::class, 'index'])->name('tasks.list')->middleware('permission:group_tasks.view,group_tasks.view_group,group_tasks.view_all');
+    Route::get('tasks/report', [\App\Http\Controllers\TaskDashboardController::class, 'export'])->name('tasks.report')->middleware(['permission:group_tasks.view,group_tasks.view_group,group_tasks.view_all', 'permission:group_tasks.export']);
+    Route::resource('tasks', TaskController::class)->except(['index', 'destroy'])->middleware('permission:group_tasks.view,group_tasks.view_group,group_tasks.view_all');
+    Route::get('tasks-projects', [\App\Http\Controllers\ProjectController::class, 'index'])->name('tasks.projects.index')->middleware('permission:group_tasks.projects.view');
+    Route::get('tasks-projects/create', [\App\Http\Controllers\ProjectController::class, 'create'])->name('tasks.projects.create')->middleware('permission:group_tasks.projects.create');
+    Route::post('tasks-projects', [\App\Http\Controllers\ProjectController::class, 'store'])->name('tasks.projects.store')->middleware('permission:group_tasks.projects.create');
+    Route::get('tasks-projects/{project}/edit', [\App\Http\Controllers\ProjectController::class, 'edit'])->name('tasks.projects.edit')->middleware('permission:group_tasks.projects.update');
+    Route::put('tasks-projects/{project}', [\App\Http\Controllers\ProjectController::class, 'update'])->name('tasks.projects.update')->middleware('permission:group_tasks.projects.update');
+    Route::post('tasks-projects/{project}/archive', [\App\Http\Controllers\ProjectController::class, 'archive'])->name('tasks.projects.archive')->middleware('permission:group_tasks.projects.archive');
+    Route::get('tasks-calendar', [\App\Http\Controllers\TaskCalendarController::class, 'index'])->name('tasks.calendar')->middleware('permission:group_tasks.projects.view');
+    Route::get('tasks-calendar/events', [\App\Http\Controllers\TaskCalendarController::class, 'events'])->name('tasks.calendar.events')->middleware('permission:group_tasks.projects.view');
+    Route::patch('tasks/{task}/schedule', [\App\Http\Controllers\TaskCalendarController::class, 'update'])->name('tasks.schedule.update')->middleware('permission:group_tasks.schedule.manage');
     Route::get('tasks-group-members/{group}', [TaskController::class, 'getGroupMembers'])->name('tasks.group-members')->middleware('auth');
     Route::post('tasks/{task}/progress', [TaskController::class, 'updateProgress'])->name('tasks.progress.update')->middleware('permission:group_tasks.update_progress');
     Route::post('tasks/{task}/comment', [TaskController::class, 'addComment'])->name('tasks.comments.add')->middleware('permission:group_tasks.comment');

@@ -1,5 +1,7 @@
 <x-layouts.app title="{{ $task->title }} | {{ config('app.name') }}" heading="{{ $task->title }}" subheading="Detalle de tarea">
     @php($isLocked = $task->isLocked())
+    @include('tasks.partials.navigation')
+    <p style="margin-bottom:16px;color:#475569"><strong>Proyecto:</strong> {{ $task->project?->name ?? 'Sin proyecto' }}</p>
     @php($canManageAllProgress = (int) $task->created_by === (int) auth()->id() || auth()->user()->hasPermission('group_tasks.manage_progress'))
 
     <div style="display:grid;gap:20px;grid-template-columns:2fr 1fr">
