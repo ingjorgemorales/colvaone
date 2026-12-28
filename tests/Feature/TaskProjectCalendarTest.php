@@ -192,6 +192,30 @@ class TaskProjectCalendarTest extends TestCase
         $this->actingAs($author)->put(route('tasks.comments.update', [$task, $foreignComment]), ['comment' => 'No autorizado'])->assertForbidden();
     }
 
+    public function test_comment_author_can_delete_own_comment_and_superadmin_can_delete_any_comment(): void
+    {
+        Storage::fake('local');
+        $author = $this->userWith(['group_tasks.view', 'group_tasks.comment.delete']);
+        [, , , $task] = $this->fixture($author);
+        $comment = $task->comments()->create(['user_id' => $author->id, 'comment' => 'Borrar este texto']);
+        $path = 'tasks/'.$task->id.'/comentario.txt';
+        Storage::disk('local')->put($path, 'adjunto');
+        $comment->attachments()->create(['task_id' => $task->id, 'uploaded_by' => $author->id, 'path' => $path, 'original_name' => 'comentario.txt', 'mime_type' => 'text/plain', 'size' => 7]);
+
+        $this->actingAs($author)->delete(route('tasks.comments.delete', [$task, $comment]))->assertRedirect();
+        $this->assertDatabaseMissing('task_comments', ['id' => $comment->id]);
+        Storage::disk('local')->assertMissing($path);
+
+        $other = User::factory()->create(['role' => 'superadmin']);
+        $foreignComment = $task->comments()->create(['user_id' => $author->id, 'comment' => 'Comentario de otro']);
+        $this->actingAs($other)->delete(route('tasks.comments.delete', [$task, $foreignComment]))->assertRedirect();
+        $this->assertDatabaseMissing('task_comments', ['id' => $foreignComment->id]);
+
+        $protected = $task->comments()->create(['user_id' => $other->id, 'comment' => 'No borrar']);
+        $this->actingAs($author)->delete(route('tasks.comments.delete', [$task, $protected]))->assertForbidden();
+        $this->assertDatabaseHas('task_comments', ['id' => $protected->id]);
+    }
+
     public function test_project_group_cannot_change_if_it_has_activities(): void
     {
         [$user, , $project] = $this->fixture();

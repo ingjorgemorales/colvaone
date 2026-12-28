@@ -128,6 +128,12 @@
                                     @if(auth()->user()->hasPermission('group_tasks.comment.edit') && !$task->isInactive() && ((int) $comment->user_id === (int) auth()->id() || auth()->user()->role === 'superadmin'))
                                         <button type="button" class="btn-secondary" data-comment-edit-toggle aria-label="Editar comentario" title="Editar comentario" style="padding:6px;flex-shrink:0"><i data-lucide="pencil" style="width:13px;height:13px"></i></button>
                                     @endif
+                                    @if(auth()->user()->hasPermission('group_tasks.comment.delete') && !$task->isInactive() && ((int) $comment->user_id === (int) auth()->id() || auth()->user()->role === 'superadmin'))
+                                        <form method="POST" action="{{ route('tasks.comments.delete', [$task, $comment]) }}" onsubmit="return confirm('¿Eliminar este comentario y sus archivos adjuntos? Esta acción no se puede deshacer.')" style="flex-shrink:0">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="btn-secondary" aria-label="Eliminar comentario" title="Eliminar comentario" style="padding:6px;color:#b91c1c"><i data-lucide="trash-2" style="width:13px;height:13px"></i></button>
+                                        </form>
+                                    @endif
                                 </div>
                                 @if(auth()->user()->hasPermission('group_tasks.comment.edit') && !$task->isInactive() && ((int) $comment->user_id === (int) auth()->id() || auth()->user()->role === 'superadmin'))
                                     <form method="POST" action="{{ route('tasks.comments.update', [$task, $comment]) }}" data-comment-edit-form hidden style="margin-top:8px;display:grid;gap:6px">

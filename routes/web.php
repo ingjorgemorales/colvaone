@@ -228,6 +228,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('tasks/{task}/progress', [TaskController::class, 'updateProgress'])->name('tasks.progress.update')->middleware('permission:group_tasks.update_progress');
     Route::post('tasks/{task}/comment', [TaskController::class, 'addComment'])->name('tasks.comments.add')->middleware('permission:group_tasks.comment');
     Route::put('tasks/{task}/comments/{comment}', [TaskController::class, 'updateComment'])->name('tasks.comments.update')->middleware('permission:group_tasks.comment.edit');
+    Route::delete('tasks/{task}/comments/{comment}', [TaskController::class, 'deleteComment'])->name('tasks.comments.delete')->middleware('permission:group_tasks.comment.delete');
     Route::get('tasks/{task}/attachments/{attachment}', [TaskController::class, 'attachment'])->name('tasks.attachments.download');
     Route::get('tasks/{task}/attachments/{attachment}/preview', [TaskController::class, 'preview'])->name('tasks.attachments.preview');
     Route::post('tasks/{task}/status', [TaskController::class, 'updateStatus'])->name('tasks.status.update')->middleware('permission:group_tasks.update');

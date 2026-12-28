@@ -440,6 +440,22 @@ class TaskController extends Controller
         return back()->with('success', 'Comentario actualizado.');
     }
 
+    public function deleteComment(Request $request, Task $task, \App\Models\TaskComment $comment)
+    {
+        $this->authorizeTask($task);
+        abort_unless((int) $comment->task_id === (int) $task->id, 404);
+        abort_if($task->isInactive(), 403, 'Reactiva el proyecto antes de eliminar comentarios.');
+        abort_unless((int) $comment->user_id === (int) $request->user()->id
+            || $request->user()->role === 'superadmin', 403, 'Solo puedes eliminar tus propios comentarios.');
+
+        $paths = $comment->attachments()->pluck('path')->all();
+        \Illuminate\Support\Facades\DB::transaction(fn () => $comment->delete());
+        Storage::disk('local')->delete($paths);
+        $this->events->record($request, 'task_comment_deleted', true, reason: "Comentario eliminado en tarea '{$task->title}'");
+
+        return back()->with('success', 'Comentario eliminado.');
+    }
+
     public function attachment(Request $request, Task $task, TaskAttachment $attachment)
     {
         $this->authorizeTask($task);
