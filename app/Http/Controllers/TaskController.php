@@ -425,6 +425,21 @@ class TaskController extends Controller
         return back()->with('success', 'Comentario agregado.');
     }
 
+    public function updateComment(Request $request, Task $task, \App\Models\TaskComment $comment)
+    {
+        $this->authorizeTask($task);
+        abort_unless((int) $comment->task_id === (int) $task->id, 404);
+        abort_if($task->isInactive(), 403, 'Reactiva el proyecto antes de editar comentarios.');
+        abort_unless((int) $comment->user_id === (int) $request->user()->id
+            || $request->user()->role === 'superadmin', 403, 'Solo puedes editar tus propios comentarios.');
+
+        $data = $request->validate(['comment' => 'required|string|max:10000']);
+        $comment->update(['comment' => $data['comment']]);
+        $this->events->record($request, 'task_comment_updated', true, reason: "Comentario editado en tarea '{$task->title}'");
+
+        return back()->with('success', 'Comentario actualizado.');
+    }
+
     public function attachment(Request $request, Task $task, TaskAttachment $attachment)
     {
         $this->authorizeTask($task);

@@ -268,6 +268,7 @@ class RoleController extends Controller
                     'group_tasks.update_progress' => 'Actualizar progreso',
                     'group_tasks.manage_progress' => 'Actualizar progreso de cualquier asignado',
                     'group_tasks.comment' => 'Comentar en tareas',
+                    'group_tasks.comment.edit' => 'Editar comentarios propios (superadministrador: todos)',
                     'group_tasks.complete' => 'Finalizar tareas',
                     'group_tasks.cancel' => 'Cancelar tareas',
                     'group_tasks.archive' => 'Archivar tareas',

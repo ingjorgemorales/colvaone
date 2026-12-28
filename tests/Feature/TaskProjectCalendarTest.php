@@ -7,6 +7,7 @@ use App\Models\Group;
 use App\Models\Project;
 use App\Models\Role;
 use App\Models\Task;
+use App\Models\TaskComment;
 use App\Models\User;
 use App\Notifications\TaskBellNotification;
 use App\Services\TaskNotificationService;
@@ -172,6 +173,22 @@ class TaskProjectCalendarTest extends TestCase
         $user = $this->userWith(['group_tasks.view', 'group_tasks.projects.view']);
         [, , $project] = $this->fixture($user);
         $this->actingAs($user)->post(route('tasks.projects.toggle', $project), ['active' => 0])->assertForbidden();
+    }
+
+    public function test_comment_author_can_edit_own_comment_and_superadmin_can_edit_any_comment(): void
+    {
+        $author = $this->userWith(['group_tasks.view', 'group_tasks.comment.edit']);
+        [, , , $task] = $this->fixture($author);
+        $comment = $task->comments()->create(['user_id' => $author->id, 'comment' => 'Texto inicial']);
+        $this->actingAs($author)->put(route('tasks.comments.update', [$task, $comment]), ['comment' => 'Texto corregido'])->assertRedirect();
+        $this->assertSame('Texto corregido', $comment->fresh()->comment);
+
+        $other = User::factory()->create(['role' => 'superadmin']);
+        $this->actingAs($other)->put(route('tasks.comments.update', [$task, $comment]), ['comment' => 'Corregido por admin'])->assertRedirect();
+        $this->assertSame('Corregido por admin', $comment->fresh()->comment);
+
+        $foreignComment = TaskComment::create(['task_id' => $task->id, 'user_id' => $other->id, 'comment' => 'Ajeno']);
+        $this->actingAs($author)->put(route('tasks.comments.update', [$task, $foreignComment]), ['comment' => 'No autorizado'])->assertForbidden();
     }
 
     public function test_project_group_cannot_change_if_it_has_activities(): void

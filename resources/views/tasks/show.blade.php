@@ -123,7 +123,15 @@
                                     <span style="font-size:13px;font-weight:600;color:#1e293b">{{ $comment->user->name }}</span>
                                     <span style="font-size:11px;color:#94a3b8">{{ $comment->created_at->diffForHumans() }}</span>
                                 </div>
-                                <p style="font-size:13px;color:#475569;margin:0">{{ $comment->comment }}</p>
+                                @if(auth()->user()->hasPermission('group_tasks.comment.edit') && !$task->isInactive() && ((int) $comment->user_id === (int) auth()->id() || auth()->user()->role === 'superadmin'))
+                                    <form method="POST" action="{{ route('tasks.comments.update', [$task, $comment]) }}" class="task-comment-edit" style="margin-top:6px">
+                                        @csrf @method('PUT')
+                                        <textarea class="input-field" name="comment" rows="2" required maxlength="10000" aria-label="Editar comentario">{{ $comment->comment }}</textarea>
+                                        <button class="btn-secondary" type="submit" style="margin-top:6px"><i data-lucide="save" style="width:13px;height:13px"></i> Guardar comentario</button>
+                                    </form>
+                                @else
+                                    <p style="font-size:13px;color:#475569;margin:0">{{ $comment->comment }}</p>
+                                @endif
                                 @if($comment->attachments->isNotEmpty())
                                     <div class="task-attachment-list" style="margin-top:8px">
                                         @foreach($comment->attachments as $attachment)
