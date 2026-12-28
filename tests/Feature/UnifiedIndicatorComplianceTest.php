@@ -154,7 +154,7 @@ class UnifiedIndicatorComplianceTest extends TestCase
         $this->actingAs($user);
         $sgc = $this->indicator($user);
         $this->post(route('indicators.results.store', $sgc), $this->payload(['compliance_formula' => 'descendente']))->assertSessionHasNoErrors();
-        $dashboard = $this->get(route('indicators.index', ['categoria' => 'I']))->assertOk()->viewData('dashboard');
+        $dashboard = $this->get(route('indicators.index', ['categoria' => 'I', 'from' => '2026-01-01', 'to' => '2026-12-31']))->assertOk()->viewData('dashboard');
         $this->assertSame(109.26, $dashboard['average']);
         $this->assertSame(109.26, $dashboard['qualityObjectives']['compliance'][0]);
         $this->assertSame(1, $dashboard['stateChart']['data'][0]);

@@ -37,11 +37,20 @@ class IndicatorController extends Controller
 
         $from = $validated['from'] ?? null;
         $to = $validated['to'] ?? null;
+        $custom = $request->hasAny(['from', 'to']);
+
+        // Sin filtro del usuario, todas las categorias leen el acumulado del ano en
+        // curso. Se calcula en cada consulta, asi que cambia solo con el dia y el ano.
+        if (! $custom) {
+            $from = now()->startOfYear()->toDateString();
+            $to = now()->toDateString();
+        }
+
         $categories = Indicator::allowedCategoriesFor($request->user());
         $category = $this->categoryFromRequest($request, $categories);
 
         if (in_array($category, ['II', 'III', 'IV'], true)) {
-            return $this->bscDashboard($request, $categories, $category, $from, $to);
+            return $this->bscDashboard($request, $categories, $category, $from, $to, $custom);
         }
 
         $hasConfiguredDashboard = $category === 'I';
@@ -70,6 +79,7 @@ class IndicatorController extends Controller
                 'from' => $from,
                 'to' => $to,
                 'categoria' => $category,
+                'custom' => $custom,
             ],
             'category' => $category,
             'categoryLabel' => Indicator::CATEGORIES[$category],
@@ -82,16 +92,8 @@ class IndicatorController extends Controller
      * Tablero BSC, como el que se lleva a la junta: todos los indicadores de la
      * categoria con su cumplimiento acumulado y su evolucion por periodo.
      */
-    private function bscDashboard(Request $request, array $categories, string $category, ?string $from, ?string $to): View
+    private function bscDashboard(Request $request, array $categories, string $category, ?string $from, ?string $to, bool $custom): View
     {
-        $custom = $request->hasAny(['from', 'to']);
-
-        // Por defecto se lee el acumulado del ano en curso, igual que el tablero de la junta.
-        if (! $custom) {
-            $from = now()->startOfYear()->toDateString();
-            $to = now()->toDateString();
-        }
-
         $indicators = Indicator::with([
             'bscPerspective',
             'results' => fn ($query) => $query
