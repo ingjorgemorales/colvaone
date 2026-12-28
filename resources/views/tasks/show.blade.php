@@ -123,14 +123,18 @@
                                     <span style="font-size:13px;font-weight:600;color:#1e293b">{{ $comment->user->name }}</span>
                                     <span style="font-size:11px;color:#94a3b8">{{ $comment->created_at->diffForHumans() }}</span>
                                 </div>
+                                <div style="display:flex;align-items:start;justify-content:space-between;gap:8px">
+                                    <p data-comment-text style="font-size:13px;color:#475569;margin:0;white-space:pre-wrap">{{ $comment->comment }}</p>
+                                    @if(auth()->user()->hasPermission('group_tasks.comment.edit') && !$task->isInactive() && ((int) $comment->user_id === (int) auth()->id() || auth()->user()->role === 'superadmin'))
+                                        <button type="button" class="btn-secondary" data-comment-edit-toggle aria-label="Editar comentario" title="Editar comentario" style="padding:6px;flex-shrink:0"><i data-lucide="pencil" style="width:13px;height:13px"></i></button>
+                                    @endif
+                                </div>
                                 @if(auth()->user()->hasPermission('group_tasks.comment.edit') && !$task->isInactive() && ((int) $comment->user_id === (int) auth()->id() || auth()->user()->role === 'superadmin'))
-                                    <form method="POST" action="{{ route('tasks.comments.update', [$task, $comment]) }}" class="task-comment-edit" style="margin-top:6px">
+                                    <form method="POST" action="{{ route('tasks.comments.update', [$task, $comment]) }}" data-comment-edit-form hidden style="margin-top:8px;display:grid;gap:6px">
                                         @csrf @method('PUT')
-                                        <textarea class="input-field" name="comment" rows="2" required maxlength="10000" aria-label="Editar comentario">{{ $comment->comment }}</textarea>
-                                        <button class="btn-secondary" type="submit" style="margin-top:6px"><i data-lucide="save" style="width:13px;height:13px"></i> Guardar comentario</button>
+                                        <textarea class="input-field" name="comment" rows="3" required maxlength="10000" aria-label="Editar comentario">{{ $comment->comment }}</textarea>
+                                        <div style="display:flex;gap:6px;justify-content:flex-end"><button class="btn-secondary" type="button" data-comment-edit-cancel>Cancelar</button><button class="btn-primary" type="submit"><i data-lucide="save" style="width:13px;height:13px"></i> Guardar</button></div>
                                     </form>
-                                @else
-                                    <p style="font-size:13px;color:#475569;margin:0">{{ $comment->comment }}</p>
                                 @endif
                                 @if($comment->attachments->isNotEmpty())
                                     <div class="task-attachment-list" style="margin-top:8px">
@@ -299,4 +303,27 @@
     </div>
 
     <script>setTimeout(() => lucide.createIcons(), 300);</script>
+    <script>
+        document.querySelectorAll('[data-comment-edit-toggle]').forEach(button => button.addEventListener('click', () => {
+            const wrapper = button.closest('[style*="border-radius:10px"]');
+            const form = wrapper?.querySelector('[data-comment-edit-form]');
+            const text = wrapper?.querySelector('[data-comment-text]');
+            if (!form || !text) return;
+            form.hidden = false;
+            form.style.display = 'grid';
+            text.hidden = true;
+            button.hidden = true;
+            form.querySelector('textarea')?.focus();
+        }));
+        document.querySelectorAll('[data-comment-edit-cancel]').forEach(button => button.addEventListener('click', () => {
+            const form = button.closest('[data-comment-edit-form]');
+            const wrapper = form?.parentElement;
+            if (!form || !wrapper) return;
+            form.hidden = true;
+            form.style.display = 'none';
+            wrapper.querySelector('[data-comment-text]').hidden = false;
+            wrapper.querySelector('[data-comment-edit-toggle]').hidden = false;
+        }));
+        if (window.lucide) lucide.createIcons();
+    </script>
 </x-layouts.app>
