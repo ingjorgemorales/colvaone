@@ -59,7 +59,7 @@ class TaskCalendarController extends Controller
     public function update(Request $request, Task $task, AuthEventService $events, TaskNotificationService $notifications)
     {
         abort_unless(Task::visibleFor($request->user())->whereKey($task->id)->exists(), 403);
-        abort_if($task->isLocked() || $task->project?->status === 'archivado', 403, 'No puedes reprogramar una actividad inactiva, cerrada o de un proyecto archivado.');
+        abort_if($task->isLocked() || $task->project?->status === 'archivado', 403, 'No puedes reprogramar una actividad pausada, cerrada o de un proyecto archivado.');
         $data = $request->validate(['start_date' => 'required|date', 'end_date' => 'required|date|after_or_equal:start_date']);
         $previousStart = $task->start_date->format('d/m/Y');
         $previousEnd = $task->end_date->format('d/m/Y');

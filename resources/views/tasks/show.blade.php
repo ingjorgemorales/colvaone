@@ -2,7 +2,7 @@
     @php($isLocked = $task->isLocked())
     @include('tasks.partials.navigation')
     <p style="margin-bottom:16px;color:#475569"><strong>Proyecto:</strong> {{ $task->project?->name ?? 'Sin proyecto' }}</p>
-    @if($task->isInactive())<p role="status" style="padding:12px 16px;border-left:3px solid #a16207;background:#fef9c3;color:#713f12">Actividad inactiva: el proyecto esta pausado. Se conservan el progreso, las fechas y los archivos; no se generan avisos.</p>@endif
+    @if($task->isInactive())<p role="status" style="padding:12px 16px;border-left:3px solid #a16207;background:#fef9c3;color:#713f12">Actividad pausada: el proyecto esta pausado. Se conservan el progreso, las fechas y los archivos; no se generan avisos.</p>@endif
     @php($canManageAllProgress = (int) $task->created_by === (int) auth()->id() || auth()->user()->hasPermission('group_tasks.manage_progress'))
 
     <div style="display:grid;gap:20px;grid-template-columns:2fr 1fr">

@@ -153,6 +153,7 @@ class TaskProjectCalendarTest extends TestCase
         $this->assertSame('inactivo', $project->fresh()->status);
         $this->assertSame('en_progreso', $project->fresh()->status_before_pause);
         $this->assertSame('inactiva', $task->fresh()->status);
+        $this->assertSame('Pausada', $task->fresh()->status_label);
         $this->assertSame(42, (int) $task->fresh()->progress);
         $this->assertFalse($task->fresh()->isDelayed());
         $this->getJson($this->feed())->assertOk()->assertJsonCount(1)->assertJsonPath('0.editable', false);

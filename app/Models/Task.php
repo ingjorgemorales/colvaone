@@ -24,7 +24,7 @@ class Task extends BaseModel
         'completada' => ['label' => 'Completada', 'color' => '#059669'],
         'cancelada' => ['label' => 'Cancelada', 'color' => '#94a3b8'],
         'archivada' => ['label' => 'Archivada', 'color' => '#64748b'],
-        'inactiva' => ['label' => 'Inactiva', 'color' => '#a16207'],
+        'inactiva' => ['label' => 'Pausada', 'color' => '#a16207'],
         'vencida' => ['label' => 'Vencida', 'color' => '#ef4444'],
     ];
 

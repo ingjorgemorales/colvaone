@@ -570,7 +570,7 @@ class TaskController extends Controller
     private function ensureTaskIsEditable(Task $task): void
     {
         if ($task->isLocked()) {
-            abort(403, 'No se puede modificar una tarea inactiva, finalizada, cancelada o archivada.');
+            abort(403, 'No se puede modificar una tarea pausada, finalizada, cancelada o archivada.');
         }
     }
 
